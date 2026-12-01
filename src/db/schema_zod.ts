@@ -26,6 +26,7 @@ import {
   tags
 } from './schema';
 import { createSelectSchema } from 'drizzle-zod';
+import { agent_kind_schema, agentModelOrDefault } from '~/agents/agent_kinds';
 import { agent_model_id_schema } from '~/agents/models';
 import { location_list_enum } from './types';
 import { script_list_enum } from '~/state/script_list';
@@ -202,12 +203,23 @@ export const ImageSystemPromptTemplatesSchemaZod = createSelectSchema(
   }
 );
 
-export const AgentChatsSchemaZod = createSelectSchema(agent_chats, {
-  model: agent_model_id_schema,
-  created_at: z.coerce.date(),
-  updated_at: z.coerce.date(),
-  stop_requested_at: z.coerce.date().optional().nullable()
-});
+/** Backups may hold chats on a since-removed model; those restore on their agent's default. */
+const StoredAgentChatModelZod = z.looseObject({ model: z.string(), agent_kind: agent_kind_schema });
+
+export const AgentChatsSchemaZod = z.preprocess(
+  (row) => {
+    const stored = StoredAgentChatModelZod.safeParse(row);
+    return stored.success
+      ? { ...stored.data, model: agentModelOrDefault(stored.data.model, stored.data.agent_kind) }
+      : row;
+  },
+  createSelectSchema(agent_chats, {
+    model: agent_model_id_schema,
+    created_at: z.coerce.date(),
+    updated_at: z.coerce.date(),
+    stop_requested_at: z.coerce.date().optional().nullable()
+  })
+);
 
 export const AgentMessagesSchemaZod = createSelectSchema(agent_messages, {
   role: z.enum(['system', 'user', 'assistant']),

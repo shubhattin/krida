@@ -6,9 +6,9 @@ import { DefaultChatTransport, isToolUIPart } from 'ai';
 import { AlertCircleIcon, LibraryBigIcon, RotateCcwIcon, SparklesIcon } from 'lucide-react';
 import { useTRPC } from '~/api/client';
 import type { AppRouter } from '~/api/trpc_router';
-import { AGENT_KIND_META } from '~/agents/agent_kinds';
+import { AGENT_KIND_META, agentModelOrDefault } from '~/agents/agent_kinds';
 import { describeCreatorOptions, resolveCreatorOptions } from '~/agents/creator_options';
-import { AGENT_MODELS, type AgentModelId } from '~/agents/models';
+import type { AgentModelId } from '~/agents/models';
 import { GAME_GUIDES } from '~/agents/prompts/games';
 import type { AgentUIMessage } from '~/agents/ui_message';
 
@@ -59,9 +59,8 @@ export function AgentChat({ data }: { data: AgentChatData }) {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   // Chats saved with a since-removed model fall back to their agent's default.
-  const [model, setModel] = useState<AgentModelId>(() =>
-    chat.model in AGENT_MODELS ? chat.model : AGENT_KIND_META[chat.agent_kind].defaultModel
-  );
+  const initialModel = agentModelOrDefault(chat.model, chat.agent_kind);
+  const [model, setModel] = useState<AgentModelId>(initialModel);
   const [contextOpen, setContextOpen] = useState(false);
 
   const transport = useMemo(
@@ -107,9 +106,9 @@ export function AgentChat({ data }: { data: AgentChatData }) {
   useEffect(() => {
     const pending = takePendingMessage(chat.id);
     if (pending) {
-      void sendMessage({ parts: toUserParts(pending) }, { body: { model: chat.model } });
+      void sendMessage({ parts: toUserParts(pending) }, { body: { model: initialModel } });
     }
-  }, [chat.id, chat.model, sendMessage]);
+  }, [chat.id, initialModel, sendMessage]);
 
   const busy = status === 'submitted' || status === 'streaming';
 
