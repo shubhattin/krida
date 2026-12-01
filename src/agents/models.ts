@@ -6,7 +6,7 @@ import { z } from 'zod';
  */
 export const AGENT_MODEL_IDS = [
   'gpt-6-luna',
-  'gpt-6.1-sol',
+  'gemini-4-neon',
   'claude-sonnet-5.5',
   'claude-opus-5.5'
 ] as const;
@@ -19,14 +19,14 @@ export const AGENT_MODELS = {
     hint: 'Fast and cheap — everyday questions',
     providerModelId: 'openai/gpt-6-luna'
   },
-  'gpt-6.1-sol': {
-    label: 'GPT-6.1 Sol',
-    hint: 'Stronger reasoning — creation tasks',
-    providerModelId: 'openai/gpt-6.1-sol'
+  'gemini-4-neon': {
+    label: 'Gemini 4 Neon',
+    hint: 'Strong reasoning — puzzle creator default',
+    providerModelId: 'google/gemini-4-neon'
   },
   'claude-sonnet-5.5': {
     label: 'Claude Sonnet 5.5',
-    hint: 'Fast writer — creation default',
+    hint: 'Fast writer — general default',
     providerModelId: 'anthropic/claude-sonnet-5.5'
   },
   'claude-opus-5.5': {

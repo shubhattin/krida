@@ -16,7 +16,7 @@ export const AGENT_KIND_META = {
     label: 'Puzzle Creator',
     description:
       'Writes new puzzles for one game, aware of every existing puzzle, tag and collection.',
-    defaultModel: 'claude-sonnet-5.5'
+    defaultModel: 'gemini-4-neon'
   }
 } as const satisfies Record<
   AgentKind,
