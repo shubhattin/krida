@@ -8,6 +8,13 @@ import {
   InputGroupTextarea
 } from '~/components/ui/input-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
+import { useVoiceInput } from '~/components/voice/use_voice_input';
+import {
+  useVoiceAutoSend,
+  VoiceMicButton,
+  VoiceRecordingActions,
+  VoiceRecordingArea
+} from '~/components/voice/VoiceControls';
 import type { GameKind } from '~/util/catalog/tags';
 import { PuzzleMentionMenu } from '../mentions/PuzzleMentionMenu';
 import { PuzzleRefChips } from '../mentions/PuzzleRefChips';
@@ -19,6 +26,8 @@ export type ComposerMessage = { text: string; refs: MentionRefData[] };
  * Message field: Enter sends, Shift+Enter adds a line, Stop while the agent replies.
  * `@` mentions a puzzle or a collection (any game; `mentionGame` first for puzzles),
  * attaching it as context.
+ * The mic records speech and transcribes it: auto-send sends it straight away (after any
+ * draft; queued while busy), otherwise the text lands in the field for editing.
  */
 export function ChatComposer({
   onSend,
@@ -63,6 +72,43 @@ export function ChatComposer({
   }, [editTicket]);
   // Enter queues while busy, sends when idle — the parent decides.
   const canSend = text.trim().length > 0;
+  const [autoSend, setAutoSend] = useVoiceAutoSend();
+  const voice = useVoiceInput({
+    onTranscript: (spoken) => {
+      const draft = text.trim();
+      const combined = draft ? `${draft} ${spoken}` : spoken;
+      if (autoSend) {
+        onSend({ text: combined, refs: mentions.refs });
+        setText('');
+        mentions.clear();
+        return;
+      }
+      setText(combined);
+      requestAnimationFrame(() => {
+        const field = textareaRef.current;
+        field?.focus();
+        field?.setSelectionRange(combined.length, combined.length);
+      });
+    }
+  });
+  const voiceActive = voice.status === 'recording' || voice.status === 'transcribing';
+
+  // While recording: Enter finishes the take, Escape throws it away.
+  const { stop: stopVoice, cancel: cancelVoice } = voice;
+  useEffect(() => {
+    if (!voiceActive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelVoice();
+      } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+        event.preventDefault();
+        stopVoice();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [voiceActive, stopVoice, cancelVoice]);
 
   return (
     <form
@@ -86,8 +132,17 @@ export function ChatComposer({
             <PuzzleRefChips refs={mentions.refs} onRemove={mentions.removeRef} />
           </InputGroupAddon>
         ) : null}
+        {voiceActive ? (
+          <VoiceRecordingArea
+            status={voice.status}
+            elapsed={voice.elapsed}
+            maxSeconds={voice.maxSeconds}
+            analyser={voice.analyser}
+          />
+        ) : null}
         <InputGroupTextarea
           ref={textareaRef}
+          hidden={voiceActive}
           value={text}
           onChange={(event) => {
             setText(event.currentTarget.value);
@@ -111,24 +166,41 @@ export function ChatComposer({
         />
         <InputGroupAddon align="block-end" className="gap-1 px-2 pb-2">
           {toolbar}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <InputGroupButton
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="ml-auto rounded-full text-muted-foreground"
-                  aria-label="Mention a puzzle or collection"
-                  onClick={mentions.startMention}
-                />
-              }
-            >
-              <AtSignIcon />
-            </TooltipTrigger>
-            <TooltipContent>Mention a puzzle or collection (@)</TooltipContent>
-          </Tooltip>
-          {busy && onStop ? (
+          {voiceActive ? (
+            <VoiceRecordingActions
+              status={voice.status}
+              autoSend={autoSend}
+              onAutoSendChange={setAutoSend}
+              onCancel={voice.cancel}
+              onFinish={voice.stop}
+            />
+          ) : (
+            <VoiceMicButton
+              status={voice.status}
+              onStart={() => void voice.start()}
+              className="ml-auto"
+            />
+          )}
+          {voiceActive ? null : (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <InputGroupButton
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="rounded-full text-muted-foreground"
+                    aria-label="Mention a puzzle or collection"
+                    onClick={mentions.startMention}
+                  />
+                }
+              >
+                <AtSignIcon />
+              </TooltipTrigger>
+              <TooltipContent>Mention a puzzle or collection (@)</TooltipContent>
+            </Tooltip>
+          )}
+          {voiceActive ? null : busy && onStop ? (
             <>
               <InputGroupButton
                 type="button"
