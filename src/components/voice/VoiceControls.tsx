@@ -35,7 +35,7 @@ export function VoiceMicButton({
             type="button"
             variant="ghost"
             size="icon-sm"
-            className={cn('rounded-full text-muted-foreground', className)}
+            className={cn('rounded-full text-foreground/80 hover:text-foreground', className)}
             aria-label="Voice input"
             disabled={requesting}
             onClick={onStart}
@@ -134,7 +134,7 @@ export function VoiceRecordingActions({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="rounded-full text-muted-foreground"
+              className="rounded-full text-foreground/80 hover:text-foreground"
               aria-label="Cancel recording"
               onClick={onCancel}
             />
