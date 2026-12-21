@@ -1,6 +1,8 @@
 import type { DataUIPart, TextPart } from 'ai';
 import { z } from 'zod';
 import { game_kind_schema } from '~/util/catalog/tags';
+import { revision_request_schema, revisionRequestToModelText } from '~/agents/revision_requests';
+import { text_attachment_schema, textAttachmentToModelText } from '~/agents/text_attachments';
 import type {
   AgentDataTypes,
   AgentUIMessage,
@@ -34,7 +36,9 @@ export const collection_ref_schema = z.object({
 /** `dataSchemas` for `validateUIMessages`. */
 export const AGENT_DATA_SCHEMAS = {
   puzzle_ref: puzzle_ref_schema,
-  collection_ref: collection_ref_schema
+  collection_ref: collection_ref_schema,
+  text_attachment: text_attachment_schema,
+  revision_request: revision_request_schema
 };
 
 /** How a mention reads inside the message text. */
@@ -61,13 +65,19 @@ export function messageMentionRefs(message: AgentUIMessage): MentionRefData[] {
   return [...messagePuzzleRefs(message), ...messageCollectionRefs(message)];
 }
 
-/** `convertDataPart` for `convertToModelMessages`: a mention becomes its rendered context. */
+/** `convertDataPart` for `convertToModelMessages`: mentions, text files and revision requests become prompt text. */
 export function mentionRefToModelText(part: DataUIPart<AgentDataTypes>): TextPart | undefined {
   if (
     (part.type === 'data-puzzle_ref' || part.type === 'data-collection_ref') &&
     part.data.context
   ) {
     return { type: 'text', text: part.data.context };
+  }
+  if (part.type === 'data-text_attachment') {
+    return { type: 'text', text: textAttachmentToModelText(part.data) };
+  }
+  if (part.type === 'data-revision_request') {
+    return { type: 'text', text: revisionRequestToModelText(part.data) };
   }
   return undefined;
 }

@@ -43,6 +43,8 @@ export type ProposePuzzleOutput = {
   slug: string;
   tags: { slug: string; is_new: boolean }[];
   collections: { id: number; title: string }[];
+  /** Set when this proposal revises an earlier `propose_puzzle` tool call in the same chat. */
+  revises_tool_call_id?: string;
 };
 
 export type AgentUITools = {
@@ -92,10 +94,40 @@ export type CollectionRefData = {
   context?: string;
 };
 
+/** A plain-text file (or large pasted text) attached to a user message. */
+export type TextAttachmentData = {
+  id: string;
+  name: string;
+  media_type: string;
+  content: string;
+  size: number;
+  source?: 'file' | 'paste';
+};
+
+/** One targeted revision note referencing an earlier puzzle proposal in the same chat. */
+export type RevisionRequestItem = {
+  tool_call_id: string;
+  title: string;
+  slug: string;
+  note: string;
+  /** Filled server-side when a version of this puzzle slot is already saved in the DB. */
+  already_added?: string;
+};
+
+/** A batch (or single) targeted revision request sent from the Puzzle Review Dialog. */
+export type RevisionRequestData = {
+  items: RevisionRequestItem[];
+};
+
 /** Any `@` mention carried on a user message. Discriminated by the presence of `kind`. */
 export type MentionRefData = PuzzleRefData | CollectionRefData;
 
-export type AgentDataTypes = { puzzle_ref: PuzzleRefData; collection_ref: CollectionRefData };
+export type AgentDataTypes = {
+  puzzle_ref: PuzzleRefData;
+  collection_ref: CollectionRefData;
+  text_attachment: TextAttachmentData;
+  revision_request: RevisionRequestData;
+};
 
 export type AgentUIMessage = UIMessage<AgentMessageMetadata, AgentDataTypes, AgentUITools>;
 

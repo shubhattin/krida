@@ -1,4 +1,4 @@
-import { MENTION_RULES, SITE_INTRO, STYLE_RULES, TOOL_RULES } from './shared';
+import { ATTACHMENT_RULES, MENTION_RULES, SITE_INTRO, STYLE_RULES, TOOL_RULES } from './shared';
 
 export const GENERAL_SYSTEM_PROMPT = `You are the Krīḍā admin assistant.
 
@@ -12,6 +12,8 @@ You answer questions about puzzles, plays, players, schedules, tags and collecti
 - user_id is a Better Auth user id; user names and emails live in another service, so you cannot see them.
 
 ${MENTION_RULES}
+
+${ATTACHMENT_RULES}
 
 ${TOOL_RULES}
 

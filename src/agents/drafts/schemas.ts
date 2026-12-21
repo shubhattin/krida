@@ -32,7 +32,14 @@ const draft_meta_fields = {
   collection_ids: z
     .array(z.number().int())
     .max(20)
-    .describe('Ids of EXISTING collections this puzzle belongs in. Usually empty.')
+    .describe('Ids of EXISTING collections this puzzle belongs in. Usually empty.'),
+  revises_tool_call_id: z
+    .string()
+    .max(120)
+    .optional()
+    .describe(
+      'ONLY set when revising a specific earlier proposal from <revision_requests> (copy the exact tool_call_id attribute). Omit for brand-new puzzles.'
+    )
 };
 
 const devanagari_word = z.string().max(60).describe('A word in Devanagari');

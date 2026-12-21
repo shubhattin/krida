@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   CheckCircle2Icon,
   ChevronDownIcon,
+  ExpandIcon,
   ExternalLinkIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -13,6 +14,7 @@ import type { ProposePuzzleOutput } from '~/agents/ui_message';
 import { GAME_APP_ICON_SRC } from '~/components/GameAppIcon';
 import { Button } from '~/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '~/components/ui/collapsible';
+import { Spinner } from '~/components/ui/spinner';
 import {
   TraceCollapsible,
   TraceCollapsibleContent,
@@ -23,12 +25,17 @@ import {
   TraceTitle
 } from '~/components/ui/trace';
 import { cn } from '~/lib/utils';
-import type { GameKind } from '~/util/catalog/tags';
-import { puzzleEditorHref, useAgentChat, type AddedPuzzle } from '../chat/agent_chat_context';
+import { puzzleEditorHref, useAgentChat } from '../chat/agent_chat_context';
 import type { AgentToolPart } from '../chat/message_parts';
-import { AddPuzzleDialog } from './AddPuzzleDialog';
 import { IssueList, ProposalMeta } from './ProposalMeta';
 import { PuzzleDraftPreview } from './PuzzleDraftPreview';
+import {
+  inspectSlotAdded,
+  isLiveAddedPuzzle,
+  type LiveAddedPuzzle,
+  type ProposalSlot,
+  type ProposalVersion
+} from './proposal_slots';
 
 type ProposalPart = AgentToolPart<'propose_puzzle'>;
 
@@ -52,7 +59,7 @@ function ProposalPending({ part, streaming }: { part: ProposalPart; streaming: b
 }
 
 /** A draft that failed the checks; the agent revises it, so it stays a quiet row. */
-function ProposalNeedsFixes({ title, errors }: { title?: string; errors: string[] }) {
+export function ProposalNeedsFixes({ title, errors }: { title?: string; errors: string[] }) {
   return (
     <TraceCollapsible>
       <TraceCollapsibleTrigger>
@@ -74,12 +81,6 @@ function ProposalNeedsFixes({ title, errors }: { title?: string; errors: string[
   );
 }
 
-type LiveAddedPuzzle = AddedPuzzle & { puzzle_id: number; kind: GameKind };
-
-/** Added and still present; a deleted puzzle leaves a link row with no puzzle behind. */
-const isLive = (added: AddedPuzzle | undefined): added is LiveAddedPuzzle =>
-  added?.puzzle_id != null && added.kind != null;
-
 function AddedStatus({ added }: { added: LiveAddedPuzzle }) {
   return (
     <div className="flex flex-col items-end gap-1">
@@ -100,23 +101,147 @@ function AddedStatus({ added }: { added: LiveAddedPuzzle }) {
   );
 }
 
-/** A passing draft: title and description, expanding to the full content, with Add. */
+function ProposalCardStatusBadges({
+  versionCount,
+  revising,
+  earlierAddedVersion
+}: {
+  versionCount: number;
+  revising: boolean;
+  earlierAddedVersion: ProposalVersion | undefined;
+}) {
+  return (
+    <>
+      {versionCount > 1 ? (
+        <span className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-1.5 py-px text-[10px] font-semibold text-primary">
+          v{versionCount}
+        </span>
+      ) : null}
+      {earlierAddedVersion ? (
+        <span className="shrink-0 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-px text-[10px] font-medium text-emerald-700 dark:text-emerald-400">
+          v{earlierAddedVersion.version} added
+        </span>
+      ) : null}
+      {revising ? (
+        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/40 bg-primary/10 px-1.5 py-px text-[10px] font-medium text-primary">
+          <Spinner className="size-2.5" />
+          Revising…
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+function ProposalCardActions({
+  slot,
+  addedPuzzle,
+  earlierAdded,
+  wasDeleted,
+  onReview,
+  onAdd
+}: {
+  slot?: ProposalSlot;
+  addedPuzzle: LiveAddedPuzzle | undefined;
+  earlierAdded: { version: ProposalVersion; added: LiveAddedPuzzle } | undefined;
+  wasDeleted: boolean;
+  onReview: () => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="flex shrink-0 items-start gap-1.5">
+      {slot ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          title="Open in review dialog (version history & targeted revisions)"
+          onClick={onReview}
+        >
+          <ExpandIcon />
+          Review
+        </Button>
+      ) : null}
+      {addedPuzzle ? (
+        <AddedStatus added={addedPuzzle} />
+      ) : earlierAdded ? (
+        <div className="flex flex-col items-end gap-1">
+          <Button size="sm" variant="outline" disabled={slot?.revising} onClick={onAdd}>
+            <PlusIcon />
+            Add copy
+          </Button>
+          <a
+            href={puzzleEditorHref(earlierAdded.added.kind, earlierAdded.added.puzzle_id)}
+            target="_blank"
+            rel="noopener"
+            className="inline-flex items-center gap-1 text-[11px] text-emerald-700 hover:underline dark:text-emerald-400"
+          >
+            v{earlierAdded.version.version} in editor
+            <ExternalLinkIcon className="size-2.5" />
+          </a>
+        </div>
+      ) : (
+        <div className="flex flex-col items-end gap-1">
+          <Button size="sm" disabled={slot?.revising} onClick={onAdd}>
+            <PlusIcon />
+            {wasDeleted ? 'Add again' : 'Add puzzle'}
+          </Button>
+          {wasDeleted ? (
+            <span className="text-[11px] text-muted-foreground">Earlier copy deleted</span>
+          ) : null}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function resolveCardProposal(
+  toolCallId: string,
+  proposal: KindedPuzzleDraft,
+  check: ProposePuzzleOutput,
+  slot: ProposalSlot | undefined,
+  added: ReadonlyMap<
+    string,
+    ReturnType<typeof useAgentChat>['added'] extends Map<string, infer V> ? V : never
+  >
+) {
+  const activeToolCallId = slot?.latest.toolCallId ?? toolCallId;
+  const activeProposal = slot?.latest.proposal ?? proposal;
+  const activeCheck = slot?.latest.check ?? check;
+  const slotAdded = slot ? inspectSlotAdded(slot, added) : undefined;
+  const link = added.get(activeToolCallId);
+  const addedPuzzle = slotAdded
+    ? slotAdded.latestAdded
+    : isLiveAddedPuzzle(link)
+      ? link
+      : undefined;
+  const earlierAdded = !addedPuzzle && slotAdded?.anyAdded ? slotAdded.anyAdded : undefined;
+  return {
+    activeToolCallId,
+    activeProposal,
+    activeCheck,
+    addedPuzzle,
+    earlierAdded,
+    wasDeleted: link !== undefined && !addedPuzzle
+  };
+}
+
+/** A passing draft: title and description, expanding to the full content, with Add & Review. */
 function ProposalCard({
   toolCallId,
   proposal,
-  check
+  check,
+  slot
 }: {
   toolCallId: string;
   proposal: KindedPuzzleDraft;
   check: ProposePuzzleOutput;
+  slot?: ProposalSlot;
 }) {
-  const { added } = useAgentChat();
+  const { added, openReview, openAddDialog } = useAgentChat();
   const [expanded, setExpanded] = useState(false);
-  const [adding, setAdding] = useState(false);
-  const link = added.get(toolCallId);
-  const addedPuzzle = isLive(link) ? link : undefined;
-  const wasDeleted = link !== undefined && !addedPuzzle;
-  const { draft, kind } = proposal;
+  const { activeToolCallId, activeProposal, activeCheck, addedPuzzle, earlierAdded, wasDeleted } =
+    resolveCardProposal(toolCallId, proposal, check, slot, added);
+  const { draft, kind } = activeProposal;
 
   return (
     <Collapsible
@@ -124,9 +249,11 @@ function ProposalCard({
       onOpenChange={setExpanded}
       className={cn(
         'overflow-hidden rounded-xl border bg-card shadow-sm transition-colors',
-        addedPuzzle
+        addedPuzzle || earlierAdded
           ? 'border-emerald-300/80 dark:border-emerald-800/80'
-          : 'border-border/80 hover:border-border'
+          : slot?.revising
+            ? 'border-primary/50'
+            : 'border-border/80 hover:border-border'
       )}
     >
       <div className="flex items-start gap-3 p-3.5">
@@ -140,47 +267,46 @@ function ProposalCard({
             <span className="truncate text-[15px] font-semibold text-foreground">
               {draft.title}
             </span>
+            <ProposalCardStatusBadges
+              versionCount={slot?.versions.length ?? 1}
+              revising={slot?.revising ?? false}
+              earlierAddedVersion={earlierAdded?.version}
+            />
             <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground transition-transform group-aria-expanded/proposal:rotate-180" />
           </span>
           {draft.description ? (
             <span className="line-clamp-2 text-xs text-muted-foreground">{draft.description}</span>
           ) : null}
-          <ProposalMeta tags={check.tags} collections={check.collections} className="mt-1" />
+          <ProposalMeta
+            tags={activeCheck.tags}
+            collections={activeCheck.collections}
+            className="mt-1"
+          />
         </CollapsibleTrigger>
-        <div className="shrink-0">
-          {addedPuzzle ? (
-            <AddedStatus added={addedPuzzle} />
-          ) : (
-            <div className="flex flex-col items-end gap-1">
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <PlusIcon />
-                {wasDeleted ? 'Add again' : 'Add puzzle'}
-              </Button>
-              {wasDeleted ? (
-                <span className="text-[11px] text-muted-foreground">Earlier copy deleted</span>
-              ) : null}
-            </div>
-          )}
-        </div>
+        <ProposalCardActions
+          slot={slot}
+          addedPuzzle={addedPuzzle}
+          earlierAdded={earlierAdded}
+          wasDeleted={wasDeleted}
+          onReview={() => slot && openReview({ slotIds: [slot.rootId], startIndex: 0 })}
+          onAdd={() =>
+            openAddDialog({
+              toolCallId: activeToolCallId,
+              proposal: activeProposal,
+              check: activeCheck
+            })
+          }
+        />
       </div>
       <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-200 data-ending-style:h-0 data-starting-style:h-0">
         <div className="flex flex-col gap-3 border-t border-border/70 bg-muted/10 p-3.5">
-          <IssueList items={check.warnings} tone="warning" />
-          <PuzzleDraftPreview proposal={proposal} />
+          <IssueList items={activeCheck.warnings} tone="warning" />
+          <PuzzleDraftPreview proposal={activeProposal} />
           <p className="text-[11px] text-muted-foreground">
-            Slug <span className="font-mono">{check.slug}</span>
+            Slug <span className="font-mono">{activeCheck.slug}</span>
           </p>
         </div>
       </CollapsibleContent>
-      {adding ? (
-        <AddPuzzleDialog
-          open={adding}
-          onOpenChange={setAdding}
-          toolCallId={toolCallId}
-          proposal={proposal}
-          initialCheck={check}
-        />
-      ) : null}
     </Collapsible>
   );
 }
@@ -193,7 +319,7 @@ export function PuzzleProposalCard({
   part: ProposalPart;
   streaming: boolean;
 }) {
-  const { gameKind } = useAgentChat();
+  const { gameKind, proposals } = useAgentChat();
 
   if (part.state === 'input-streaming' || part.state === 'input-available') {
     return <ProposalPending part={part} streaming={streaming} />;
@@ -208,5 +334,14 @@ export function PuzzleProposalCard({
 
   const proposal = gameKind ? parsePuzzleDraft(gameKind, part.input) : null;
   if (!proposal) return null;
-  return <ProposalCard toolCallId={part.toolCallId} proposal={proposal} check={part.output} />;
+  const rootId = proposals.rootByToolCallId.get(part.toolCallId);
+  const slot = rootId ? proposals.slotsByRoot.get(rootId) : undefined;
+  return (
+    <ProposalCard
+      toolCallId={part.toolCallId}
+      proposal={proposal}
+      check={part.output}
+      slot={slot}
+    />
+  );
 }

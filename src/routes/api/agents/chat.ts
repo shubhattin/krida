@@ -12,11 +12,19 @@ import {
   messageCollectionRefs,
   messagePuzzleRefs
 } from '~/agents/puzzle_refs';
+import { messageRevisionRequests } from '~/agents/revision_requests';
+import {
+  messageTextAttachments,
+  totalChatAttachmentChars,
+  validateMessageAttachments
+} from '~/agents/text_attachments';
+import { buildProposalTurnHistory, type ProposalTurnHistory } from '~/agents/tools/propose_puzzle';
 import { createAgent } from '~/agents/server/create_agent';
 import { withHistoryCacheBreakpoint } from '~/agents/server/chat_messages';
 import {
   findAgentChat,
   isChatStopRequested,
+  loadAddedPuzzles,
   loadAgentMessages,
   requestChatStop,
   saveAgentMessages,
@@ -24,7 +32,7 @@ import {
 } from '~/agents/server/chat_store';
 import { generateChatTitle } from '~/agents/server/chat_title';
 import { createReplyMeter } from '~/agents/server/cost';
-import type { AgentUIMessage } from '~/agents/ui_message';
+import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
 import { BadRequestError } from '~/effect/errors';
 import { runRouteEffect } from '~/effect/run';
 import { appRuntime } from '~/effect/runtime';
@@ -40,11 +48,22 @@ const body_schema = z.object({
 
 const generateMessageId = createIdGenerator({ prefix: 'msg', size: 16 });
 
-const firstText = (message: AgentUIMessage) =>
-  message.parts
+const firstText = (message: AgentUIMessage) => {
+  const text = message.parts
     .map((part) => (part.type === 'text' ? part.text : ''))
     .join(' ')
     .trim();
+  if (text) return text;
+  const files = messageTextAttachments(message);
+  if (files.length > 0) {
+    return `Attached ${files.map((file) => file.name).join(', ')}`;
+  }
+  const revisions = messageRevisionRequests(message);
+  if (revisions.length > 0) {
+    return `Revise ${revisions.map((item) => item.title || item.slug).join(', ')}`;
+  }
+  return '';
+};
 
 /**
  * Wait until the chat's in-flight turn is saved: a stopped reply still landing, or a
@@ -93,6 +112,60 @@ function watchForStop(chatId: string, controller: AbortController) {
 }
 
 /**
+ * Sanitize client-sent `data-revision_request` parts against stored chat proposals:
+ * drop unknown toolCallIds, fill title/slug from the stored proposal, and annotate
+ * slots that already have a saved draft in `agent_chat_puzzles`.
+ */
+const sanitizeRevisionRequests = Effect.fn('agents.sanitize_revision_requests')(function* (
+  chatId: string,
+  message: AgentUIMessage,
+  proposalHistory: ProposalTurnHistory
+) {
+  const rawItems = messageRevisionRequests(message);
+  if (rawItems.length === 0) return message;
+
+  const addedRows = yield* loadAddedPuzzles(chatId);
+  const addedPathBySlot = new Map<string, string>();
+  for (const row of addedRows) {
+    if (row.puzzle_id == null || !row.kind || !row.slug) continue;
+    const known = proposalHistory.knownProposals.get(row.tool_call_id);
+    const rootId = known?.rootSlotId ?? row.tool_call_id;
+    addedPathBySlot.set(rootId, `/${row.kind}/${row.slug}`);
+  }
+
+  const sanitized: RevisionRequestItem[] = [];
+  for (const item of rawItems) {
+    const known = proposalHistory.knownProposals.get(item.tool_call_id);
+    if (!known) continue;
+    const entry: RevisionRequestItem = {
+      tool_call_id: item.tool_call_id,
+      title: known.title,
+      slug: known.slug,
+      note: item.note
+    };
+    const addedPath = addedPathBySlot.get(known.rootSlotId);
+    if (addedPath) entry.already_added = addedPath;
+    sanitized.push(entry);
+  }
+
+  if (sanitized.length === 0) {
+    return yield* Effect.fail(
+      BadRequestError.make({
+        message: 'None of the referenced puzzle proposals exist in this chat.'
+      })
+    );
+  }
+
+  return {
+    ...message,
+    parts: [
+      ...message.parts.filter((part) => part.type !== 'data-revision_request'),
+      { type: 'data-revision_request' as const, data: { items: sanitized } }
+    ]
+  } satisfies AgentUIMessage;
+});
+
+/**
  * Fill the new message's `@` mentions from the database (never trusting client-sent content),
  * placed before the text so each mention sits right above what the admin wrote about it.
  * Puzzles resolve to their full content; collections to metadata + member roster.
@@ -136,11 +209,12 @@ async function handleChat(request: Request): Promise<Response> {
     Effect.gen(function* () {
       const chat = yield* chatForTurn(id);
       const previous = yield* loadAgentMessages(id);
-      const { agent, tools } = yield* createAgent({ ...chat, model });
 
       // A retry resends a message that may already be stored: replay history up to it.
       const resent = previous.findIndex((message) => message.id === parsed.data.message.id);
       const history = resent === -1 ? previous : previous.slice(0, resent);
+      const proposalHistory = buildProposalTurnHistory(history);
+      const { agent, tools } = yield* createAgent({ ...chat, model, history });
 
       const validated = yield* Effect.tryPromise({
         try: () =>
@@ -151,7 +225,17 @@ async function handleChat(request: Request): Promise<Response> {
           }),
         catch: () => BadRequestError.make({ message: 'Invalid message' })
       });
-      const messages = [...validated.slice(0, -1), yield* attachMentionRefs(validated.at(-1)!)];
+      const incoming = validated.at(-1)!;
+      const priorAttachmentChars = totalChatAttachmentChars(history);
+      const attachmentError = validateMessageAttachments(
+        messageTextAttachments(incoming),
+        priorAttachmentChars
+      );
+      if (attachmentError) {
+        return yield* Effect.fail(BadRequestError.make({ message: attachmentError }));
+      }
+      const withRevisions = yield* sanitizeRevisionRequests(id, incoming, proposalHistory);
+      const messages = [...validated.slice(0, -1), yield* attachMentionRefs(withRevisions)];
 
       // Title the chat in parallel with the first reply.
       const newMessage = messages.at(-1)!;

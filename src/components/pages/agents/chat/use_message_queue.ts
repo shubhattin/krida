@@ -11,6 +11,7 @@ const nextQueuedId = () => `queued-${Date.now().toString(36)}-${(queuedMessageCo
 const withId = (message: ComposerMessage): QueuedMessage => ({
   text: message.text,
   refs: [...message.refs],
+  attachments: [...message.attachments],
   id: nextQueuedId()
 });
 
