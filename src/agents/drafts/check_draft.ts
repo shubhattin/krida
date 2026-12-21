@@ -6,6 +6,7 @@ import { analyzeBhramitaPuzzle } from '~/util/bhramita/validate';
 import { analyzeDvayiPuzzle } from '~/util/dvayi/validate';
 import { analyzeSurupaPuzzle } from '~/util/surupa/validate';
 import { splitDevanagariAksharas } from '~/util/puzzle/devanagari_syllables';
+import { planPadavaliCells } from '~/util/puzzle/padavali_syllables';
 import { resolveCreatorOptions, type CreatorOptions } from '~/agents/creator_options';
 import {
   isValidPadajalaSlug,
@@ -137,15 +138,21 @@ function checkPadavali(draft: PuzzleDraftByKind['padavali'], prefs: CreatorOptio
   for (const word of duplicates(words)) errors.push(`“${word}” appears more than once.`);
 
   const cells = draft.grid_rows * draft.grid_cols;
-  const aksharas = words.reduce((sum, word) => sum + splitDevanagariAksharas(word).length, 0);
+  const plan = planPadavaliCells(words, cells);
   const grid = `${draft.grid_rows}×${draft.grid_cols}`;
-  if (aksharas > cells) {
+  if (plan.total > cells) {
     errors.push(
-      `The words have ${aksharas} akṣaras but a ${grid} grid has only ${cells} cells: use fewer or shorter words, or a bigger grid.`
+      plan.joinedCount > 0
+        ? `The words need ${plan.separateTotal} akṣaras (${plan.total} even after joining ${plan.joinedCount} simple final halants) but a ${grid} grid has only ${cells} cells: use fewer or shorter words, or a bigger grid.`
+        : `The words have ${plan.total} akṣaras but a ${grid} grid has only ${cells} cells: use fewer or shorter words, or a bigger grid.`
     );
-  } else if (aksharas > cells * 0.85) {
+  } else if (plan.joinedCount > 0) {
     warnings.push(
-      `${aksharas} akṣaras on a ${grid} grid (${cells} cells) is a tight fit; the layout generator may not place every word.`
+      `The words need ${plan.separateTotal} separate akṣaras on a ${grid} grid (${cells} cells), so ${plan.joinedCount} simple final halant${plan.joinedCount === 1 ? '' : 's'} must share a cell (e.g. नम्); manual layout edits or a bigger grid may be needed.`
+    );
+  } else if (plan.total > cells * 0.85) {
+    warnings.push(
+      `${plan.total} akṣaras on a ${grid} grid (${cells} cells) is a tight fit; the layout generator may not place every word.`
     );
   }
   if (words.length !== prefs.item_count) {

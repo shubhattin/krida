@@ -102,6 +102,38 @@ describe('checkDraft game rules', () => {
     expect(warnings.join('\n')).toContain('tight fit');
   });
 
+  it('accepts a padavali draft that fits by joining simple final halants, with a warning', () => {
+    const input: KindedPuzzleDraft = {
+      kind: 'padavali',
+      draft: {
+        ...meta,
+        words: ['लक्ष्मीपूजनम्', 'रामप्रत्यागमनम्', 'नरकासुरवधः', 'सत्यभामाप्रतापः', 'समुद्रमथनम्', 'अन्नकूटः'],
+        grid_rows: 6,
+        grid_cols: 6
+      }
+    };
+    const { errors, warnings } = checkDraft(input, undefined, {
+      item_count: 6,
+      grid_rows: 6,
+      grid_cols: 6
+    });
+    expect(errors).toEqual([]);
+    expect(warnings.join('\n')).toContain('simple final halants');
+  });
+
+  it('rejects a padavali draft when heavy conjunct final halants cannot be joined to fit', () => {
+    const input: KindedPuzzleDraft = {
+      kind: 'padavali',
+      draft: {
+        ...meta,
+        words: ['भक्तम्', 'सत्यम्'],
+        grid_rows: 2,
+        grid_cols: 2
+      }
+    };
+    expect(checkDraft(input).errors.join('\n')).toContain('akṣaras');
+  });
+
   it('passes a padavali puzzle that matches the chat defaults', () => {
     const input: KindedPuzzleDraft = {
       kind: 'padavali',

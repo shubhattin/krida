@@ -363,6 +363,45 @@ function LayoutCandidateDetail({
             emptyLabel="No words placed in this layout."
           />
         </div>
+        {candidate.joinedSlotIndices.length > 0 ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center gap-1.5">
+              <h4 className="text-sm font-medium text-amber-700 dark:text-amber-300">
+                Joined endings
+              </h4>
+              <Badge
+                variant="outline"
+                className="border-amber-500/40 text-amber-700 tabular-nums dark:text-amber-300"
+              >
+                {candidate.joinedSlotIndices.length}
+              </Badge>
+              <Popover>
+                <PopoverTrigger
+                  className="inline-flex size-5 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+                  aria-label="About joined endings"
+                >
+                  <Info className="size-3.5" />
+                </PopoverTrigger>
+                <PopoverContent className="max-w-xs gap-1.5 text-xs leading-snug" align="start">
+                  <p>
+                    Cells were short, so simple final halants share a cell with the previous akṣara
+                    (e.g. <span className="font-medium">न|म् → नम्</span>).
+                  </p>
+                  <p className="text-muted-foreground">
+                    Review the grid after applying—you can edit cells manually or use a larger grid
+                    to keep them separate.
+                  </p>
+                </PopoverContent>
+              </Popover>
+            </div>
+            <WordChipList
+              slotIndices={candidate.joinedSlotIndices}
+              wordList={wordList}
+              emptyLabel="No joined endings."
+              tone="warning"
+            />
+          </div>
+        ) : null}
         {candidate.omittedSlotIndices.length > 0 ? (
           <div className="flex flex-col gap-2">
             <div className="flex items-center gap-2">
@@ -822,6 +861,9 @@ export function PadavaliLayoutGenerator({
             <AlertDialogDescription>
               This replaces the current grid letters. Words that do not fit will be excluded, while
               remaining in the word list. You can undo this as one change.
+              {candidateToApply && candidateToApply.joinedSlotIndices.length > 0
+                ? ' Some simple final halants share a cell to fit; review or edit cells manually if needed.'
+                : ''}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
