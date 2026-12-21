@@ -411,7 +411,7 @@ export function ChatComposer({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="rounded-full text-muted-foreground"
+                      className="rounded-full text-foreground/80 hover:text-foreground"
                       aria-label="Attach text file"
                       disabled={readingFiles > 0}
                       onClick={() => fileInputRef.current?.click()}
@@ -429,7 +429,7 @@ export function ChatComposer({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="rounded-full text-muted-foreground"
+                      className="rounded-full text-foreground/80 hover:text-foreground"
                       aria-label="Mention a puzzle or collection"
                       onClick={mentions.startMention}
                     />
@@ -460,7 +460,7 @@ export function ChatComposer({
                       type="submit"
                       variant="default"
                       size="icon-sm"
-                      className="rounded-full transition-opacity duration-300 disabled:opacity-70"
+                      className="rounded-full transition-opacity duration-200 disabled:opacity-45"
                       disabled={!canSend}
                       aria-label="Queue message"
                     />
@@ -476,7 +476,7 @@ export function ChatComposer({
               type="submit"
               variant="default"
               size="icon-sm"
-              className="rounded-full transition-opacity duration-300 disabled:opacity-70"
+              className="rounded-full transition-opacity duration-200 disabled:opacity-45"
               disabled={!canSend}
               aria-label="Send"
             >

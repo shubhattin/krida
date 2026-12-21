@@ -29,12 +29,17 @@ export function ModelPicker({
     <DropdownMenu>
       <DropdownMenuTrigger
         render={
-          <Button variant="ghost" size="sm" disabled={disabled} className="text-muted-foreground" />
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={disabled}
+            className="text-foreground/85 hover:text-foreground"
+          />
         }
       >
         <CpuIcon />
         {AGENT_MODELS[value].label}
-        <ChevronDownIcon className="opacity-60" />
+        <ChevronDownIcon className="opacity-70" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuGroup>
