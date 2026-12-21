@@ -4,7 +4,7 @@ import {
   type Coordinate,
   type GridNeighborhood
 } from '~/tools/puzzle/puzzle_tools';
-import { splitDevanagariAksharas } from '~/util/puzzle/devanagari_syllables';
+import { planPadavaliCells } from '~/util/puzzle/padavali_syllables';
 import { isWordAdded } from '~/util/puzzle/word_list';
 import { createEmptyGridData } from '~/util/puzzle/slug';
 
@@ -45,6 +45,8 @@ export type GeneratedPadavaliLayout = {
   placements: GeneratedLayoutPlacement[];
   placedSlotIndices: number[];
   omittedSlotIndices: number[];
+  /** Placed words whose final halant consonant shares a cell (`न|म्` → `नम्`). */
+  joinedSlotIndices: number[];
   score: GeneratedLayoutScore;
 };
 
@@ -53,6 +55,7 @@ type PreparedWord = {
   word: string;
   normalized: string;
   syllables: string[];
+  joined: boolean;
 };
 
 type InternalPlacement = GeneratedLayoutPlacement & {
@@ -62,6 +65,8 @@ type InternalPlacement = GeneratedLayoutPlacement & {
 const DEFAULT_MAX_CANDIDATES = 12;
 const DEFAULT_ATTEMPTS = 48;
 const DEFAULT_SEARCH_NODES = 700;
+const TIGHT_FIT_ATTEMPTS = 24;
+const TIGHT_FIT_SEARCH_NODES = 1200;
 const MAX_PATHS_PER_WORD = 10;
 const MAX_PATH_SEARCH_NODES = 90;
 
@@ -482,6 +487,9 @@ function toCandidate(
       path: path.map((cell): Coordinate => [cell[0], cell[1]])
     })),
     placedSlotIndices: kept.map((placement) => placement.slotIndex),
+    joinedSlotIndices: kept
+      .filter((placement) => placement.word.joined)
+      .map((placement) => placement.slotIndex),
     omittedSlotIndices: allWords
       .filter((word) => !placed.has(word.slotIndex))
       .map((word) => word.slotIndex),
@@ -522,24 +530,41 @@ function isBetterScore(
   return false;
 }
 
+/**
+ * Split added words into cells. Final halant consonants keep their own cell
+ * unless the grid is short, then join only as many as needed (or all with `joinAll`).
+ */
 function prepareWords(
-  words: readonly { word: string; added?: boolean; slotIndex?: number }[]
+  words: readonly { word: string; added?: boolean; slotIndex?: number }[],
+  capacity: number,
+  joinAll = false
 ): PreparedWord[] {
-  const prepared: PreparedWord[] = [];
-  for (let slotIndex = 0; slotIndex < words.length; slotIndex += 1) {
-    const entry = words[slotIndex]!;
-    if (!isWordAdded(entry)) continue;
+  const entries = words.flatMap((entry, slotIndex) => {
+    if (!isWordAdded(entry)) return [];
     const normalized = entry.word.normalize('NFC').trim();
-    const syllables = splitDevanagariAksharas(normalized);
-    if (syllables.length === 0) continue;
-    prepared.push({
-      slotIndex: entry.slotIndex ?? slotIndex,
-      word: entry.word,
-      normalized,
-      syllables
-    });
-  }
-  return prepared;
+    return normalized
+      ? [{ slotIndex: entry.slotIndex ?? slotIndex, word: entry.word, normalized }]
+      : [];
+  });
+  const plan = planPadavaliCells(
+    entries.map((entry) => entry.normalized),
+    capacity,
+    joinAll ? { maxJoins: Number.POSITIVE_INFINITY } : {}
+  );
+  return entries.flatMap((entry, index) => {
+    const cells = plan.words[index]!;
+    if (cells.syllables.length === 0) return [];
+    return [{ ...entry, syllables: cells.syllables, joined: cells.joined }];
+  });
+}
+
+function hasUnjoinedJoinableWord(
+  words: readonly { word: string; added?: boolean; slotIndex?: number }[],
+  capacity: number
+): boolean {
+  const added = words.filter(isWordAdded).map((entry) => entry.word.normalize('NFC').trim());
+  const plan = planPadavaliCells(added, capacity);
+  return plan.separateTotal > capacity && plan.joinedCount < plan.joinableCount;
 }
 
 type SearchBest = {
@@ -647,34 +672,236 @@ function addSearchedCandidate(
   if (candidate) addUniqueCandidate(candidates, candidateKeys, candidate);
 }
 
+function emptyNeighborCount(
+  grid: string[][],
+  row: number,
+  col: number,
+  neighborhood: GridNeighborhood,
+  dimensions: [number, number]
+): number {
+  let count = 0;
+  for (const [dRow, dCol] of neighborhoodDirections(neighborhood)) {
+    const nextRow = row + dRow;
+    const nextCol = col + dCol;
+    if (inBounds(nextRow, nextCol, dimensions) && isEmptyCell(grid, nextRow, nextCol)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 /**
- * Pack added Padavali words as disjoint akṣara-paths on a fixed-size grid.
- * Words that cannot fit stay omitted so applying a partial candidate is safe.
+ * Checks whether empty pockets smaller than the shortest remaining word stay
+ * within the leftover cell budget (`slack`).
  */
-export function generatePadavaliLayouts({
-  words,
-  dimensions,
-  maxCandidates = DEFAULT_MAX_CANDIDATES,
-  attempts = DEFAULT_ATTEMPTS,
-  seed = 1,
-  neighborhood = 'n8',
-  pathStyle = 'flexible'
-}: {
-  words: readonly { word: string; added?: boolean; slotIndex?: number }[];
-  dimensions: [number, number];
-  maxCandidates?: number;
-  attempts?: number;
-  seed?: number;
-  neighborhood?: LayoutNeighborhoodMode;
-  pathStyle?: LayoutPathStyle;
-}): GeneratedPadavaliLayout[] {
-  const prepared = prepareWords(words);
-  if (prepared.length === 0 || dimensions[0] < 1 || dimensions[1] < 1) return [];
+function canFitRemainingWords(
+  grid: string[][],
+  dimensions: [number, number],
+  neighborhood: GridNeighborhood,
+  minWordLength: number,
+  slack: number
+): boolean {
+  if (slack < 0) return false;
+  const directions = neighborhoodDirections(neighborhood);
+  const visited = new Set<string>();
+  let unusable = 0;
 
-  const candidates: GeneratedPadavaliLayout[] = [];
-  const candidateKeys = new Set<string>();
-  const random = createRandom(seed);
+  for (let row = 0; row < dimensions[0]; row += 1) {
+    for (let col = 0; col < dimensions[1]; col += 1) {
+      if (!isEmptyCell(grid, row, col)) continue;
+      const startKey = cellKey(row, col);
+      if (visited.has(startKey)) continue;
+      visited.add(startKey);
+      const queue: Coordinate[] = [[row, col]];
+      let size = 0;
+      while (queue.length > 0) {
+        const [curRow, curCol] = queue.pop()!;
+        size += 1;
+        for (const [dRow, dCol] of directions) {
+          const nextRow = curRow + dRow;
+          const nextCol = curCol + dCol;
+          if (!inBounds(nextRow, nextCol, dimensions)) continue;
+          if (!isEmptyCell(grid, nextRow, nextCol)) continue;
+          const nextKey = cellKey(nextRow, nextCol);
+          if (visited.has(nextKey)) continue;
+          visited.add(nextKey);
+          queue.push([nextRow, nextCol]);
+        }
+      }
+      if (size < minWordLength) {
+        unusable += size;
+        if (unusable > slack) return false;
+      }
+    }
+  }
+  return true;
+}
 
+/**
+ * Corner/edge-first flexible path finder (Warnsdorff ordering) for tight grids
+ * where random center starts tend to leave trapped pockets.
+ */
+function collectTightPaths(
+  grid: string[][],
+  length: number,
+  neighborhood: GridNeighborhood,
+  dimensions: [number, number],
+  random: () => number,
+  maxPaths: number
+): Coordinate[][] {
+  if (length <= 0 || maxPaths <= 0) return [];
+  const empties = emptyCells(grid, dimensions);
+  if (length > empties.length) return [];
+
+  const paths: Coordinate[][] = [];
+  const seen = new Set<string>();
+  const directions = neighborhoodDirections(neighborhood);
+  let nodes = 0;
+
+  const starts = empties
+    .map((cell) => ({
+      cell,
+      degree: emptyNeighborCount(grid, cell[0], cell[1], neighborhood, dimensions) + random() * 0.5
+    }))
+    .toSorted((left, right) => left.degree - right.degree)
+    .map((entry) => entry.cell);
+
+  const visit = (path: Coordinate[], visited: Set<string>) => {
+    if (paths.length >= maxPaths || nodes >= MAX_PATH_SEARCH_NODES) return;
+    nodes += 1;
+    if (path.length === length) {
+      const key = pathKey(path);
+      if (!seen.has(key)) {
+        seen.add(key);
+        paths.push(path.map((cell): Coordinate => [cell[0], cell[1]]));
+      }
+      return;
+    }
+
+    const current = path[path.length - 1]!;
+    const options: { row: number; col: number; degree: number }[] = [];
+    for (const [dRow, dCol] of directions) {
+      const nextRow = current[0] + dRow;
+      const nextCol = current[1] + dCol;
+      if (!inBounds(nextRow, nextCol, dimensions)) continue;
+      const nextKey = cellKey(nextRow, nextCol);
+      if (visited.has(nextKey) || !isEmptyCell(grid, nextRow, nextCol)) continue;
+      let degree = 0;
+      for (const [nRow, nCol] of directions) {
+        const adjRow = nextRow + nRow;
+        const adjCol = nextCol + nCol;
+        if (
+          inBounds(adjRow, adjCol, dimensions) &&
+          isEmptyCell(grid, adjRow, adjCol) &&
+          !visited.has(cellKey(adjRow, adjCol))
+        ) {
+          degree += 1;
+        }
+      }
+      options.push({ row: nextRow, col: nextCol, degree: degree + random() * 0.5 });
+    }
+
+    options.sort((left, right) => left.degree - right.degree);
+    for (const option of options) {
+      const key = cellKey(option.row, option.col);
+      visited.add(key);
+      path.push([option.row, option.col]);
+      visit(path, visited);
+      path.pop();
+      visited.delete(key);
+      if (paths.length >= maxPaths || nodes >= MAX_PATH_SEARCH_NODES) return;
+    }
+  };
+
+  for (const start of starts) {
+    if (paths.length >= maxPaths) break;
+    visit([start], new Set([cellKey(start[0], start[1])]));
+  }
+  return paths;
+}
+
+/** Exact-pack backtracking with pocket pruning for tight/full flexible grids. */
+function runTightFitSearch(
+  orderedWords: PreparedWord[],
+  dimensions: [number, number],
+  attemptNeighborhood: GridNeighborhood,
+  random: () => number
+): SearchBest {
+  const capacity = dimensions[0] * dimensions[1];
+  const suffixSyllables = Array.from({ length: orderedWords.length + 1 }, () => 0);
+  const suffixMinLength = Array.from(
+    { length: orderedWords.length + 1 },
+    () => Number.POSITIVE_INFINITY
+  );
+  for (let index = orderedWords.length - 1; index >= 0; index -= 1) {
+    const length = orderedWords[index]!.syllables.length;
+    suffixSyllables[index] = suffixSyllables[index + 1]! + length;
+    suffixMinLength[index] = Math.min(suffixMinLength[index + 1]!, length);
+  }
+  if (suffixSyllables[0]! > capacity) return null;
+
+  let searchNodes = 0;
+  let solution: SearchBest = null;
+
+  const search = (
+    index: number,
+    grid: string[][],
+    placements: InternalPlacement[],
+    remainingEmpty: number
+  ) => {
+    if (solution || searchNodes >= TIGHT_FIT_SEARCH_NODES) return;
+    searchNodes += 1;
+    if (index >= orderedWords.length) {
+      solution = { grid, placements, score: layoutScore(grid, placements) };
+      return;
+    }
+
+    const word = orderedWords[index]!;
+    const paths = collectTightPaths(
+      grid,
+      word.syllables.length,
+      attemptNeighborhood,
+      dimensions,
+      random,
+      MAX_PATHS_PER_WORD
+    );
+    const nextRemainingEmpty = remainingEmpty - word.syllables.length;
+    const nextMinLength = suffixMinLength[index + 1]!;
+    const nextSlack = nextRemainingEmpty - suffixSyllables[index + 1]!;
+
+    for (const path of paths) {
+      const nextGrid = placeSyllables(grid, path, word.syllables);
+      if (
+        index + 1 < orderedWords.length &&
+        !canFitRemainingWords(nextGrid, dimensions, attemptNeighborhood, nextMinLength, nextSlack)
+      ) {
+        continue;
+      }
+      search(
+        index + 1,
+        nextGrid,
+        [...placements, { slotIndex: word.slotIndex, path, word }],
+        nextRemainingEmpty
+      );
+      if (solution || searchNodes >= TIGHT_FIT_SEARCH_NODES) return;
+    }
+  };
+
+  search(0, createEmptyGridData(dimensions), [], capacity);
+  return solution;
+}
+
+function collectCandidatesForPrepared(
+  prepared: PreparedWord[],
+  dimensions: [number, number],
+  neighborhood: LayoutNeighborhoodMode,
+  pathStyle: LayoutPathStyle,
+  attempts: number,
+  maxCandidates: number,
+  random: () => number,
+  candidates: GeneratedPadavaliLayout[],
+  candidateKeys: Set<string>
+): void {
   for (let attempt = 0; attempt < attempts && candidates.length < maxCandidates; attempt += 1) {
     const attemptNeighborhood = neighborhoodForAttempt(neighborhood, attempt);
     const orderedWords = shuffled(prepared, random).toSorted(
@@ -697,6 +924,105 @@ export function generatePadavaliLayouts({
     );
   }
 
+  const capacity = dimensions[0] * dimensions[1];
+  const totalSyllables = prepared.reduce((sum, word) => sum + word.syllables.length, 0);
+  const bestPlaced = candidates.reduce(
+    (best, candidate) => Math.max(best, candidate.score.placedWordCount),
+    0
+  );
+
+  if (pathStyle === 'flexible' && totalSyllables <= capacity && bestPlaced < prepared.length) {
+    let fullCandidates = 0;
+    const targetFullCandidates = Math.min(4, maxCandidates);
+    for (
+      let attempt = 0;
+      attempt < TIGHT_FIT_ATTEMPTS && fullCandidates < targetFullCandidates;
+      attempt += 1
+    ) {
+      const attemptNeighborhood = neighborhoodForAttempt(neighborhood, attempt);
+      const orderedWords = shuffled(prepared, random).toSorted(
+        (left, right) => right.syllables.length - left.syllables.length
+      );
+      const exact = runTightFitSearch(orderedWords, dimensions, attemptNeighborhood, random);
+      if (!exact) continue;
+      const beforeCount = candidates.length;
+      addSearchedCandidate(
+        exact,
+        prepared,
+        attemptNeighborhood,
+        dimensions,
+        candidates,
+        candidateKeys
+      );
+      const added = candidates.length > beforeCount ? candidates.at(-1) : undefined;
+      if (added && added.score.placedWordCount === prepared.length) {
+        fullCandidates += 1;
+      }
+    }
+  }
+}
+
+/**
+ * Pack added Padavali words as disjoint akṣara-paths on a fixed-size grid.
+ * Words that cannot fit stay omitted so applying a partial candidate is safe.
+ */
+export function generatePadavaliLayouts({
+  words,
+  dimensions,
+  maxCandidates = DEFAULT_MAX_CANDIDATES,
+  attempts = DEFAULT_ATTEMPTS,
+  seed = 1,
+  neighborhood = 'n8',
+  pathStyle = 'flexible'
+}: {
+  words: readonly { word: string; added?: boolean; slotIndex?: number }[];
+  dimensions: [number, number];
+  maxCandidates?: number;
+  attempts?: number;
+  seed?: number;
+  neighborhood?: LayoutNeighborhoodMode;
+  pathStyle?: LayoutPathStyle;
+}): GeneratedPadavaliLayout[] {
+  if (dimensions[0] < 1 || dimensions[1] < 1) return [];
+  const capacity = dimensions[0] * dimensions[1];
+  const prepared = prepareWords(words, capacity);
+  if (prepared.length === 0) return [];
+
+  const candidates: GeneratedPadavaliLayout[] = [];
+  const candidateKeys = new Set<string>();
+  const random = createRandom(seed);
+
+  collectCandidatesForPrepared(
+    prepared,
+    dimensions,
+    neighborhood,
+    pathStyle,
+    attempts,
+    maxCandidates,
+    random,
+    candidates,
+    candidateKeys
+  );
+
+  const bestPlaced = candidates.reduce(
+    (best, candidate) => Math.max(best, candidate.score.placedWordCount),
+    0
+  );
+  if (bestPlaced < prepared.length && hasUnjoinedJoinableWord(words, capacity)) {
+    const joinedAllPrepared = prepareWords(words, capacity, true);
+    collectCandidatesForPrepared(
+      joinedAllPrepared,
+      dimensions,
+      neighborhood,
+      pathStyle,
+      attempts,
+      maxCandidates * 2,
+      random,
+      candidates,
+      candidateKeys
+    );
+  }
+
   if (candidates.length === 0) {
     collectFallbackCandidates(
       prepared,
@@ -710,7 +1036,7 @@ export function generatePadavaliLayouts({
     );
   }
 
-  return rankGeneratedLayouts(candidates, 'words');
+  return rankGeneratedLayouts(candidates, 'words').slice(0, maxCandidates);
 }
 
 /** Sort existing candidates without generating new ones. */
@@ -730,6 +1056,7 @@ export function rankGeneratedLayouts(
           left.score.compactness - right.score.compactness;
     return (
       scoreDifference ||
+      left.joinedSlotIndices.length - right.joinedSlotIndices.length ||
       left.score.turnCount - right.score.turnCount ||
       candidateKey(left).localeCompare(candidateKey(right))
     );

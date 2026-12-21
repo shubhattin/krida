@@ -207,4 +207,79 @@ describe('padavali layout generator', () => {
     expect(straight.length).toBeGreaterThan(0);
     expect(flexible.every((candidate) => candidate.score.placedWordCount > 0)).toBe(true);
   });
+
+  it('keeps final halants in separate cells when capacity is available', () => {
+    const words = [
+      { word: 'कलेवरम्', added: true },
+      { word: 'अहम्', added: true }
+    ];
+    const candidates = generatePadavaliLayouts({
+      words,
+      dimensions: [3, 3],
+      seed: 5,
+      attempts: 24
+    });
+
+    expect(candidates.length).toBeGreaterThan(0);
+    const best = candidates[0]!;
+    expect(best.score.placedWordCount).toBe(2);
+    expect(best.joinedSlotIndices).toEqual([]);
+    expect(best.score.placedSyllableCount).toBe(8);
+    expect(best.gridData.flat().filter((cell) => cell === 'म्')).toHaveLength(2);
+  });
+
+  it('joins simple final halants when cells run short so all words can fit', () => {
+    const issue158Words = [
+      'लक्ष्मीपूजनम्',
+      'रामप्रत्यागमनम्',
+      'नरकासुरवधः',
+      'सत्यभामाप्रतापः',
+      'समुद्रमथनम्',
+      'अन्नकूटः'
+    ].map((word) => ({ word, added: true }));
+
+    const candidates = generatePadavaliLayouts({
+      words: issue158Words,
+      dimensions: [6, 6],
+      neighborhood: 'all',
+      seed: 1
+    });
+
+    expect(candidates.length).toBeGreaterThan(0);
+    const best = candidates[0]!;
+    expect(best.score.placedWordCount).toBe(6);
+    expect(best.score.placedSyllableCount).toBe(36);
+    expect(best.score.emptyCellCount).toBe(0);
+    expect(best.omittedSlotIndices).toEqual([]);
+    expect(best.joinedSlotIndices.toSorted((a, b) => a - b)).toEqual([0, 1, 4]);
+
+    const traversalsMap = findAllTraversals(
+      best.gridData,
+      [6, 6],
+      issue158Words.map((entry) => entry.word),
+      'n8'
+    );
+    for (let index = 0; index < issue158Words.length; index += 1) {
+      expect(traversalsMap.get(index)).toHaveLength(1);
+    }
+  });
+
+  it('does not join final halants after heavy conjuncts even when cells are short', () => {
+    const words = [
+      { word: 'भक्तम्', added: true },
+      { word: 'राम', added: true }
+    ];
+    const candidates = generatePadavaliLayouts({
+      words,
+      dimensions: [2, 2],
+      seed: 3,
+      attempts: 24
+    });
+
+    expect(candidates.length).toBeGreaterThan(0);
+    for (const candidate of candidates) {
+      expect(candidate.joinedSlotIndices).toEqual([]);
+      expect(candidate.gridData.flat()).not.toContain('क्तम्');
+    }
+  });
 });

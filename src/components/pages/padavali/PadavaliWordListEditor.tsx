@@ -7,17 +7,23 @@ import {
   createTypingContext,
   handleTypingBeforeInputEvent
 } from 'lipilekhika/typing';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Info } from 'lucide-react';
 import { Badge } from '~/components/ui/badge';
 import { Button } from '~/components/ui/button';
 import { Checkbox } from '~/components/ui/checkbox';
 import { Input } from '~/components/ui/input';
+import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { useHistoryTextField } from '~/hooks/useEditorHistory';
 import { cn } from '~/lib/utils';
 import type { PadavaliWordCandidate } from '~/util/puzzle/word_list';
 import { isWordAdded } from '~/util/puzzle/word_list';
 import { countDevanagariAksharas } from '~/util/puzzle/devanagari_syllables';
+import {
+  planPadavaliCells,
+  type PadavaliCellPlan,
+  type PadavaliWordCells
+} from '~/util/puzzle/padavali_syllables';
 import {
   getWordColorPair,
   wordColorCssVars,
@@ -33,6 +39,7 @@ type IndexedWordCandidate = {
 
 type WordCandidateRowProps = {
   candidate: IndexedWordCandidate;
+  plannedCells?: PadavaliWordCells;
   typingContext: ReturnType<typeof createTypingContext>;
   lipiLekhikaActive: boolean;
   showSelection: boolean;
@@ -45,6 +52,7 @@ type WordCandidateRowProps = {
 
 function WordCandidateRow({
   candidate: { entry, originalIndex },
+  plannedCells,
   typingContext,
   lipiLekhikaActive,
   showSelection,
@@ -55,7 +63,10 @@ function WordCandidateRow({
   onToggleAdded
 }: WordCandidateRowProps) {
   const historyField = useHistoryTextField();
-  const syllableCount = countDevanagariAksharas(entry.word);
+  const syllableCount = plannedCells
+    ? plannedCells.syllables.length
+    : countDevanagariAksharas(entry.word);
+  const isJoined = plannedCells?.joined ?? false;
   const isAdded = isWordAdded(entry);
 
   const colorPair = getWordColorPair(originalIndex);
@@ -98,7 +109,19 @@ function WordCandidateRow({
         aria-label={`Word ${originalIndex + 1}`}
       />
       {showSyllableCount ? (
-        <Badge variant="outline" className="shrink-0 tabular-nums">
+        <Badge
+          variant="outline"
+          className={cn(
+            'shrink-0 tabular-nums',
+            isJoined &&
+              'border-amber-400/70 bg-amber-500/10 text-amber-800 dark:border-amber-500/50 dark:text-amber-200'
+          )}
+          title={
+            isJoined && plannedCells
+              ? `${syllableCount} cells (${plannedCells.separate.length} separate; final halant joined into ${plannedCells.syllables.at(-1)})`
+              : undefined
+          }
+        >
           {syllableCount}
         </Badge>
       ) : null}
@@ -117,13 +140,15 @@ function WordCandidateRow({
   );
 }
 
-type WordCandidateListProps = Omit<WordCandidateRowProps, 'candidate'> & {
+type WordCandidateListProps = Omit<WordCandidateRowProps, 'candidate' | 'plannedCells'> & {
   candidates: readonly IndexedWordCandidate[];
+  plannedByIndex: ReadonlyMap<number, PadavaliWordCells>;
   layout: 'grid' | 'list';
 };
 
 function WordCandidateList({
   candidates,
+  plannedByIndex,
   layout,
   typingContext,
   lipiLekhikaActive,
@@ -147,6 +172,7 @@ function WordCandidateList({
         <WordCandidateRow
           key={candidate.originalIndex}
           candidate={candidate}
+          plannedCells={plannedByIndex.get(candidate.originalIndex)}
           typingContext={typingContext}
           lipiLekhikaActive={lipiLekhikaActive}
           showSelection={showSelection}
@@ -162,44 +188,94 @@ function WordCandidateList({
 }
 
 type SyllableSummaryProps = {
-  wordList: readonly PadavaliWordCandidate[];
+  plan: PadavaliCellPlan;
   gridDimensions: [number, number];
 };
 
-function SyllableSummary({ wordList, gridDimensions }: SyllableSummaryProps) {
+function SyllableSummary({ plan, gridDimensions }: SyllableSummaryProps) {
   const [rows, columns] = gridDimensions;
-  const capacity = rows * columns;
-  const addedSyllables = wordList.reduce(
-    (total, entry) =>
-      isWordAdded(entry) && entry.word.trim().length > 0
-        ? total + countDevanagariAksharas(entry.word)
-        : total,
-    0
-  );
-  const remaining = capacity - addedSyllables;
+  const remaining = plan.capacity - plan.total;
   const isOver = remaining < 0;
+  const hasJoined = plan.joinedCount > 0;
+  const needsAttention = isOver || hasJoined;
+  const joinedWords = plan.words.filter((entry) => entry.joined);
 
   return (
     <div
       className={cn(
         'flex flex-wrap items-center gap-2 text-sm',
-        isOver ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
+        needsAttention ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground'
       )}
     >
       <Badge
-        variant={isOver ? 'outline' : 'secondary'}
+        variant={needsAttention ? 'outline' : 'secondary'}
         className={cn(
           'gap-1.5 tabular-nums',
-          isOver &&
+          needsAttention &&
             'border-amber-300 bg-amber-100 text-amber-800 dark:border-amber-600 dark:bg-amber-950 dark:text-amber-200'
         )}
       >
-        {isOver ? <AlertTriangle className="size-3.5 shrink-0" /> : null}
-        Added syllables: {addedSyllables} / {capacity}
+        {needsAttention ? <AlertTriangle className="size-3.5 shrink-0" /> : null}
+        Added syllables: {plan.total} / {plan.capacity}
       </Badge>
-      <span className={cn('tabular-nums', isOver && 'font-medium')}>
-        {isOver ? `${Math.abs(remaining)} over capacity` : `${remaining} remaining`}
+      <span className={cn('tabular-nums', needsAttention && 'font-medium')}>
+        {isOver
+          ? `${Math.abs(remaining)} over capacity${hasJoined ? ` (${plan.joinedCount} joined)` : ''}`
+          : hasJoined
+            ? `Fits with ${plan.joinedCount} joined ${plan.joinedCount === 1 ? 'ending' : 'endings'}`
+            : `${remaining} remaining`}
       </span>
+      {needsAttention ? (
+        <Popover>
+          <PopoverTrigger
+            className="inline-flex size-5 items-center justify-center rounded-full text-amber-700 transition-colors hover:bg-amber-500/15 dark:text-amber-300"
+            aria-label="About syllable capacity and joined endings"
+          >
+            <Info className="size-3.5" />
+          </PopoverTrigger>
+          <PopoverContent className="max-w-xs gap-2 text-xs leading-snug" align="start">
+            {hasJoined ? (
+              <p>
+                Words take <span className="font-medium">{plan.separateTotal}</span> separate cells
+                on this {rows}×{columns} grid ({plan.capacity} cells). Simple final halants (like{' '}
+                <span className="font-medium">न|म् → नम्</span>) are joined for {plan.joinedCount}{' '}
+                {plan.joinedCount === 1 ? 'word' : 'words'} when cells run short, and stay separate
+                when space is available.
+              </p>
+            ) : (
+              <p>
+                Added words need <span className="font-medium">{plan.total}</span> cells on this{' '}
+                {rows}×{columns} grid ({plan.capacity} cells).
+              </p>
+            )}
+            {plan.unjoinableFinalHalantCount > 0 ? (
+              <p className="text-muted-foreground">
+                {plan.unjoinableFinalHalantCount}{' '}
+                {plan.unjoinableFinalHalantCount === 1 ? 'word has' : 'words have'} a final halant
+                after a conjunct, kept separate to avoid crowded cells.
+              </p>
+            ) : null}
+            {joinedWords.length > 0 ? (
+              <div className="flex flex-wrap gap-1">
+                {joinedWords.map((entry, idx) => (
+                  <Badge
+                    key={`${entry.word}-${idx}`}
+                    variant="outline"
+                    className="border-amber-500/40 bg-amber-500/10 text-[11px] font-normal text-amber-800 dark:text-amber-200"
+                  >
+                    {entry.word} ({entry.syllables.at(-1)})
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+            <p className="text-muted-foreground">
+              {isOver
+                ? 'Manual adjustment needed: shorten or remove a word, combine cells manually, or enlarge the grid.'
+                : 'Tight fits may still need manual cell edits, fewer words, or a larger grid.'}
+            </p>
+          </PopoverContent>
+        </Popover>
+      ) : null}
     </div>
   );
 }
@@ -228,6 +304,22 @@ export function PadavaliWordListEditor({
   const typingContext = useMemo(() => createTypingContext(BASE_SCRIPT), []);
   const fullCandidates = wordList.map((entry, originalIndex) => ({ entry, originalIndex }));
   const addedCandidates = fullCandidates.filter(({ entry }) => isWordAdded(entry));
+  const capacity = gridDimensions[0] * gridDimensions[1];
+  const { cellPlan, plannedByIndex } = useMemo(() => {
+    const activeEntries = wordList
+      .map((entry, originalIndex) => ({ entry, originalIndex }))
+      .filter(({ entry }) => isWordAdded(entry) && entry.word.trim().length > 0);
+    const plan = planPadavaliCells(
+      activeEntries.map(({ entry }) => entry.word),
+      capacity
+    );
+    const byIndex = new Map<number, PadavaliWordCells>();
+    activeEntries.forEach(({ originalIndex }, planIndex) => {
+      const planned = plan.words[planIndex];
+      if (planned) byIndex.set(originalIndex, planned);
+    });
+    return { cellPlan: plan, plannedByIndex: byIndex };
+  }, [wordList, capacity]);
 
   useEffect(() => {
     void typingContext.ready;
@@ -247,9 +339,10 @@ export function PadavaliWordListEditor({
         </TabsList>
         <TabsContent value="added">
           <div className="flex flex-col gap-3">
-            <SyllableSummary wordList={wordList} gridDimensions={gridDimensions} />
+            <SyllableSummary plan={cellPlan} gridDimensions={gridDimensions} />
             <WordCandidateList
               candidates={addedCandidates}
+              plannedByIndex={plannedByIndex}
               layout="grid"
               typingContext={typingContext}
               lipiLekhikaActive={lipiLekhikaActive}
@@ -277,9 +370,10 @@ export function PadavaliWordListEditor({
         </TabsContent>
         <TabsContent value="edit">
           <div className="flex flex-col gap-3">
-            <SyllableSummary wordList={wordList} gridDimensions={gridDimensions} />
+            <SyllableSummary plan={cellPlan} gridDimensions={gridDimensions} />
             <WordCandidateList
               candidates={fullCandidates}
+              plannedByIndex={plannedByIndex}
               layout="list"
               typingContext={typingContext}
               lipiLekhikaActive={lipiLekhikaActive}
