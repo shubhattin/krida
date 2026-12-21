@@ -31,7 +31,7 @@ export function NewChatPanel() {
   const trpc = useTRPC();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [agentKind, setAgentKind] = useState<AgentKind>('general');
+  const [agentKind, setAgentKind] = useState<AgentKind>('puzzle_creator');
   const [gameKind, setGameKind] = useState<GameKind | null>(null);
   const [optionOverrides, setOptionOverrides] = useState<Partial<CreatorOptions>>({});
   const [pickedModel, setPickedModel] = useState<AgentModelId | null>(null);
