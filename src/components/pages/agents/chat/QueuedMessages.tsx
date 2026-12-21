@@ -50,9 +50,15 @@ export function QueuedMessages({
   return (
     <ul aria-label="Queued messages" className="mb-2 flex flex-col gap-1">
       {queue.map((item, index) => {
+        const extras = [
+          ...item.refs.map(mentionToken),
+          ...item.attachments.map((file) => file.name)
+        ];
         const label =
-          item.refs.length > 0
-            ? `${item.text} (${item.refs.map(mentionToken).join(' ')})`
+          extras.length > 0
+            ? item.text
+              ? `${item.text} (${extras.join(', ')})`
+              : extras.join(', ')
             : item.text;
         return (
           <li

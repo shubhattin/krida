@@ -16,7 +16,12 @@ function readStored(chatId: string): ComposerMessage | undefined {
     if (stored === null) return undefined;
     const parsed: unknown = JSON.parse(stored);
     // SAFETY: only `setPendingMessage` writes this key, always a ComposerMessage.
-    return parsed as ComposerMessage;
+    const message = parsed as Partial<ComposerMessage>;
+    return {
+      text: message.text ?? '',
+      refs: message.refs ?? [],
+      attachments: message.attachments ?? []
+    };
   } catch {
     return undefined;
   }

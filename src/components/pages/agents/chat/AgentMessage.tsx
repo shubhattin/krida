@@ -1,19 +1,23 @@
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import { isToolUIPart } from 'ai';
-import { BotIcon } from 'lucide-react';
+import { BotIcon, RefreshCwIcon } from 'lucide-react';
 import { mentionToken, messageCollectionRefs, messagePuzzleRefs } from '~/agents/puzzle_refs';
-import type { AgentUIMessage } from '~/agents/ui_message';
+import { messageRevisionRequests } from '~/agents/revision_requests';
+import { messageTextAttachments } from '~/agents/text_attachments';
+import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
 import { Bubble, BubbleContent } from '~/components/ui/bubble';
 import { Message, MessageContent } from '~/components/ui/message';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '~/components/ui/trace';
+import { TextAttachmentChips } from '../attachments/TextAttachmentChips';
 import { PuzzleRefChips } from '../mentions/PuzzleRefChips';
-import { PuzzleProposalCard } from '../puzzle/PuzzleProposalCard';
+import { ProposalNeedsFixes, PuzzleProposalCard } from '../puzzle/PuzzleProposalCard';
+import { PuzzleProposalGrid } from '../puzzle/PuzzleProposalGrid';
 import { ReasoningStep } from '../tools/ReasoningStep';
 import { SqlQueryStep } from '../tools/SqlQueryStep';
 import { WebSearchStep } from '../tools/WebSearchStep';
 import { AgentMarkdown } from './AgentMarkdown';
 import { CopyReplyButton, ReplyCost } from './ChatCost';
-import { groupParts, messageText, type StepPart } from './message_parts';
+import { groupParts, isActiveProposalPart, messageText, type StepPart } from './message_parts';
 
 function StepRow({ part, streaming }: { part: StepPart; streaming: boolean }) {
   switch (part.type) {
@@ -23,6 +27,19 @@ function StepRow({ part, streaming }: { part: StepPart; streaming: boolean }) {
       return <SqlQueryStep part={part} streaming={streaming} />;
     case 'tool-web_search':
       return <WebSearchStep part={part} streaming={streaming} />;
+    case 'tool-propose_puzzle':
+      return (
+        <ProposalNeedsFixes
+          title={part.input?.title}
+          errors={
+            part.state === 'output-error'
+              ? [part.errorText]
+              : part.state === 'output-available'
+                ? part.output.errors
+                : []
+          }
+        />
+      );
   }
 }
 
@@ -53,17 +70,55 @@ function MentionText({ text, tokens }: { text: string; tokens: string[] }) {
   );
 }
 
+function RevisionRequestList({ items }: { items: RevisionRequestItem[] }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-foreground">
+        <RefreshCwIcon className="size-3.5 text-primary" />
+        {items.length === 1 ? 'Revise puzzle' : `Revise ${items.length} puzzles`}
+      </span>
+      <ul className="flex flex-col gap-1.5">
+        {items.map((item) => (
+          <li
+            key={item.tool_call_id}
+            className="rounded-lg border border-border/70 bg-background/80 px-2.5 py-1.5 text-xs"
+          >
+            <p className="font-semibold text-foreground">{item.title || item.slug}</p>
+            <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">{item.note}</p>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function UserMessage({ message }: { message: AgentUIMessage }) {
   const refs = [...messagePuzzleRefs(message), ...messageCollectionRefs(message)];
+  const attachments = messageTextAttachments(message);
+  const revisions = messageRevisionRequests(message);
+  const text = messageText(message).trim();
+
   return (
     <Message align="end">
       <MessageContent className="items-end gap-1.5">
-        <PuzzleRefChips refs={refs} className="justify-end" />
-        <Bubble align="end" variant="muted">
-          <BubbleContent className="whitespace-pre-wrap">
-            <MentionText text={messageText(message)} tokens={refs.map(mentionToken)} />
-          </BubbleContent>
-        </Bubble>
+        {refs.length > 0 || attachments.length > 0 ? (
+          <div className="flex flex-wrap justify-end gap-1.5">
+            <PuzzleRefChips refs={refs} className="justify-end" />
+            <TextAttachmentChips attachments={attachments} className="justify-end" />
+          </div>
+        ) : null}
+        {revisions.length > 0 || text.length > 0 ? (
+          <Bubble align="end" variant="muted">
+            <BubbleContent className="flex flex-col gap-2">
+              {revisions.length > 0 ? <RevisionRequestList items={revisions} /> : null}
+              {text.length > 0 ? (
+                <span className="whitespace-pre-wrap">
+                  <MentionText text={text} tokens={refs.map(mentionToken)} />
+                </span>
+              ) : null}
+            </BubbleContent>
+          </Bubble>
+        ) : null}
       </MessageContent>
     </Message>
   );
@@ -77,7 +132,12 @@ export function AssistantMessage({
   message: AgentUIMessage;
   streaming: boolean;
 }) {
-  const groups = groupParts(message.parts);
+  const activeCount = message.parts.filter(isActiveProposalPart).length;
+  // Once a message enters grid layout, latch it so transient failed retries don't flicker back.
+  const [lockedGrid, setLockedGrid] = useState(activeCount >= 2);
+  if (activeCount >= 2 && !lockedGrid) setLockedGrid(true);
+
+  const groups = groupParts(message.parts, { forceGrid: lockedGrid });
   // Between steps (a tool finished, the next step has not streamed yet) show that work continues.
   const lastPart = message.parts.filter((part) => part.type !== 'step-start').at(-1);
   const waiting =
@@ -109,6 +169,15 @@ export function AssistantMessage({
               );
             case 'proposal':
               return <PuzzleProposalCard key={group.key} part={group.part} streaming={streaming} />;
+            case 'proposal_grid':
+              return (
+                <PuzzleProposalGrid
+                  key={group.key}
+                  messageId={message.id}
+                  parts={group.parts}
+                  streaming={streaming}
+                />
+              );
           }
         })}
         {waiting ? <ThinkingLine /> : null}

@@ -5,19 +5,19 @@ import type { GameKind } from '~/util/catalog/tags';
 import type { AgentKind } from '~/agents/agent_kinds';
 import { AGENT_MODELS, AGENT_UTILITY_MODEL, type AgentModelId } from '~/agents/models';
 import { agentInstructionSections, toSystemMessages } from '~/agents/prompts/instructions';
-import { createProposePuzzleTool } from '~/agents/tools/propose_puzzle';
+import { buildProposalTurnHistory, createProposePuzzleTool } from '~/agents/tools/propose_puzzle';
 import { sqlQueryTool } from '~/agents/tools/sql_query';
 import { createWebSearchTool } from '~/agents/tools/web_search';
 import type { CreatorOptions } from '~/agents/creator_options';
-import type { AgentContextSnapshot, AgentUITools } from '~/agents/ui_message';
+import type { AgentContextSnapshot, AgentUIMessage, AgentUITools } from '~/agents/ui_message';
 
 /** The tools as the UI message type knows them; `propose_puzzle` only for the creator. */
 export type AgentTools = {
   [Name in keyof AgentUITools]?: Tool<AgentUITools[Name]['input'], AgentUITools[Name]['output']>;
 };
 
-/** Tool calls + replies per user turn; propose → fix → propose loops need headroom. */
-const MAX_STEPS = 30;
+/** Tool calls + replies per user turn; multi-puzzle batches and self-fix retries need headroom. */
+const MAX_STEPS = 45;
 
 export const resolveAgentModel = Effect.fn('agents.resolve_model')(function* (
   modelId: AgentModelId
@@ -32,6 +32,7 @@ export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {
   model: AgentModelId;
   creator_options: CreatorOptions | null;
   context_snapshot: AgentContextSnapshot | null;
+  history?: readonly AgentUIMessage[];
 }) {
   const model = yield* resolveAgentModel(chat.model);
   const searchModel = yield* resolveAgentModel(AGENT_UTILITY_MODEL);
@@ -42,7 +43,8 @@ export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {
   };
   if (chat.agent_kind === 'puzzle_creator' && chat.game_kind) {
     tools.propose_puzzle = createProposePuzzleTool(chat.game_kind, {
-      creator_options: chat.creator_options
+      creator_options: chat.creator_options,
+      history: chat.history ? buildProposalTurnHistory(chat.history) : undefined
     });
   }
 

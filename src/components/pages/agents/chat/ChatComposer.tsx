@@ -1,12 +1,34 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowUpIcon, AtSignIcon, SquareIcon } from 'lucide-react';
-import type { MentionRefData } from '~/agents/ui_message';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+  type ReactNode
+} from 'react';
+import { nanoid } from 'nanoid';
+import { ArrowUpIcon, AtSignIcon, PaperclipIcon, SquareIcon } from 'lucide-react';
+import { toast } from 'sonner';
+import {
+  LARGE_PASTE_THRESHOLD,
+  MAX_TEXT_ATTACHMENT_CHARS,
+  MAX_TEXT_ATTACHMENTS,
+  MAX_TOTAL_ATTACHMENT_CHARS,
+  TEXT_FILE_ACCEPT,
+  formatAttachmentSize,
+  isAllowedTextFile,
+  nextPastedFileName,
+  readTextAttachmentFiles,
+  validateMessageAttachments
+} from '~/agents/text_attachments';
+import type { MentionRefData, TextAttachmentData } from '~/agents/ui_message';
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupButton,
   InputGroupTextarea
 } from '~/components/ui/input-group';
+import { Spinner } from '~/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { useVoiceInput } from '~/components/voice/use_voice_input';
 import {
@@ -15,19 +37,49 @@ import {
   VoiceRecordingActions,
   VoiceRecordingArea
 } from '~/components/voice/VoiceControls';
+import { cn } from '~/lib/utils';
 import type { GameKind } from '~/util/catalog/tags';
+import { TextAttachmentChips } from '../attachments/TextAttachmentChips';
 import { PuzzleMentionMenu } from '../mentions/PuzzleMentionMenu';
 import { PuzzleRefChips } from '../mentions/PuzzleRefChips';
 import { useMentions } from '../mentions/use_puzzle_mentions';
 
-export type ComposerMessage = { text: string; refs: MentionRefData[] };
+export type ComposerMessage = {
+  text: string;
+  refs: MentionRefData[];
+  attachments: TextAttachmentData[];
+};
+
+/** Merge newly read files into current attachments while strictly enforcing count and size caps. */
+function mergeValidatedAttachments(
+  current: readonly TextAttachmentData[],
+  incoming: readonly TextAttachmentData[]
+) {
+  const next = [...current];
+  const errors: string[] = [];
+  let totalChars = current.reduce((sum, item) => sum + item.content.length, 0);
+
+  for (const item of incoming) {
+    if (next.length >= MAX_TEXT_ATTACHMENTS) {
+      errors.push(`You can attach up to ${MAX_TEXT_ATTACHMENTS} text files per message.`);
+      break;
+    }
+    if (totalChars + item.content.length > MAX_TOTAL_ATTACHMENT_CHARS) {
+      errors.push(
+        `Adding “${item.name}” exceeds the ${formatAttachmentSize(MAX_TOTAL_ATTACHMENT_CHARS)} total limit.`
+      );
+      continue;
+    }
+    next.push(item);
+    totalChars += item.content.length;
+  }
+  return { next, errors };
+}
 
 /**
  * Message field: Enter sends, Shift+Enter adds a line, Stop while the agent replies.
  * `@` mentions a puzzle or a collection (any game; `mentionGame` first for puzzles),
- * attaching it as context.
- * The mic records speech and transcribes it: auto-send sends it straight away (after any
- * draft; queued while busy), otherwise the text lands in the field for editing.
+ * attaching it as context. Text files can be attached via picker, drag-and-drop, or large paste.
  */
 export function ChatComposer({
   onSend,
@@ -52,35 +104,149 @@ export function ChatComposer({
   editTicket?: { message: ComposerMessage; nonce: number } | null;
 }) {
   const [text, setText] = useState('');
+  const [attachments, setAttachments] = useState<TextAttachmentData[]>([]);
+  const [readingFiles, setReadingFiles] = useState(0);
+  const [draggingFiles, setDraggingFiles] = useState(false);
+  const attachmentsRef = useRef<TextAttachmentData[]>([]);
+  attachmentsRef.current = attachments;
+  const dragDepthRef = useRef(0);
   const formRef = useRef<HTMLFormElement>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const mentions = useMentions({
     text,
     setText,
     textareaRef,
     preferGame: mentionGame
   });
-  // A queued draft under edit: restore its text + refs and focus for tweaks.
+
+  // A queued draft under edit: restore its text + refs + attachments and focus for tweaks.
   useEffect(() => {
     if (!editTicket) return;
     setText(editTicket.message.text);
+    setAttachments(editTicket.message.attachments);
     mentions.restoreRefs(editTicket.message.refs);
     textareaRef.current?.focus();
     // `mentions` intentionally omitted: the ticket nonce is the only trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editTicket]);
+
+  const attachFiles = async (files: readonly File[]) => {
+    if (files.length === 0) return;
+    setReadingFiles((count) => count + 1);
+    try {
+      const { added, errors } = await readTextAttachmentFiles(files, attachmentsRef.current, () =>
+        nanoid(12)
+      );
+      const mergeErrors: string[] = [];
+      if (added.length > 0) {
+        setAttachments((current) => {
+          const merged = mergeValidatedAttachments(current, added);
+          mergeErrors.push(...merged.errors);
+          return merged.next;
+        });
+      }
+      for (const message of [...errors, ...mergeErrors]) toast.error(message);
+    } finally {
+      setReadingFiles((count) => Math.max(0, count - 1));
+    }
+  };
+
+  const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
+    const pastedFiles = Array.from(event.clipboardData.files);
+    const pastedText = event.clipboardData.getData('text/plain');
+    // Only take the file-paste path when clipboard actually holds a supported text file
+    // (or has no plain text). Spreadsheet/doc apps often attach an image alongside plain text.
+    const hasSupportedTextFile = pastedFiles.some((file) => isAllowedTextFile(file));
+    if (pastedFiles.length > 0 && (hasSupportedTextFile || pastedText.length === 0)) {
+      event.preventDefault();
+      void attachFiles(hasSupportedTextFile ? pastedFiles.filter(isAllowedTextFile) : pastedFiles);
+      return;
+    }
+    if (pastedText.length <= LARGE_PASTE_THRESHOLD) return;
+    event.preventDefault();
+    const current = attachmentsRef.current;
+    if (current.length >= MAX_TEXT_ATTACHMENTS) {
+      toast.error(`You can attach up to ${MAX_TEXT_ATTACHMENTS} text files per message.`);
+      return;
+    }
+    if (pastedText.length > MAX_TEXT_ATTACHMENT_CHARS) {
+      toast.error(
+        `Pasted text is ${formatAttachmentSize(pastedText.length)} (max ${formatAttachmentSize(MAX_TEXT_ATTACHMENT_CHARS)} per attachment).`
+      );
+      return;
+    }
+    const totalChars = current.reduce((sum, item) => sum + item.content.length, 0);
+    if (totalChars + pastedText.length > MAX_TOTAL_ATTACHMENT_CHARS) {
+      toast.error(
+        `Adding this paste exceeds the ${formatAttachmentSize(MAX_TOTAL_ATTACHMENT_CHARS)} total attachment limit.`
+      );
+      return;
+    }
+    const name = nextPastedFileName(current);
+    const item: TextAttachmentData = {
+      id: nanoid(12),
+      name,
+      media_type: 'text/plain',
+      content: pastedText,
+      size: new TextEncoder().encode(pastedText).length,
+      source: 'paste'
+    };
+    const mergeErrors: string[] = [];
+    setAttachments((prev) => {
+      const merged = mergeValidatedAttachments(prev, [item]);
+      mergeErrors.push(...merged.errors);
+      return merged.next;
+    });
+    if (mergeErrors.length > 0) {
+      for (const message of mergeErrors) toast.error(message);
+    } else {
+      toast.info(`Attached large paste as ${name}`);
+    }
+  };
+
+  const unwrapAttachment = (attachment: TextAttachmentData) => {
+    setAttachments((current) => current.filter((item) => item.id !== attachment.id));
+    const field = textareaRef.current;
+    const start = field?.selectionStart ?? text.length;
+    const end = field?.selectionEnd ?? text.length;
+    const nextText = `${text.slice(0, start)}${attachment.content}${text.slice(end)}`;
+    const nextCaret = start + attachment.content.length;
+    setText(nextText);
+    requestAnimationFrame(() => {
+      field?.focus();
+      field?.setSelectionRange(nextCaret, nextCaret);
+    });
+  };
+
+  const hasDraggedFiles = (event: DragEvent) =>
+    Array.from(event.dataTransfer.types).includes('Files');
+
+  const submitMessage = (messageText: string) => {
+    const currentAttachments = attachmentsRef.current;
+    if (readingFiles > 0) return;
+    if (messageText.length === 0 && currentAttachments.length === 0) return;
+    const error = validateMessageAttachments(currentAttachments);
+    if (error) {
+      toast.error(error);
+      return;
+    }
+    onSend({ text: messageText, refs: mentions.refs, attachments: currentAttachments });
+    setText('');
+    setAttachments([]);
+    mentions.clear();
+  };
+
   // Enter queues while busy, sends when idle — the parent decides.
-  const canSend = text.trim().length > 0;
+  const canSend = readingFiles === 0 && (text.trim().length > 0 || attachments.length > 0);
   const [autoSend, setAutoSend] = useVoiceAutoSend();
   const voice = useVoiceInput({
     onTranscript: (spoken) => {
       const draft = text.trim();
       const combined = draft ? `${draft} ${spoken}` : spoken;
       if (autoSend) {
-        onSend({ text: combined, refs: mentions.refs });
-        setText('');
-        mentions.clear();
+        submitMessage(combined);
         return;
       }
       setText(combined);
@@ -116,20 +282,74 @@ export function ChatComposer({
       className="w-full"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!canSend) return;
-        onSend({ text: text.trim(), refs: mentions.refs });
-        setText('');
-        mentions.clear();
+        submitMessage(text.trim());
       }}
     >
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept={TEXT_FILE_ACCEPT}
+        multiple
+        hidden
+        onChange={(event) => {
+          const picked = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
+          event.currentTarget.value = '';
+          void attachFiles(picked);
+        }}
+      />
       <InputGroup
         ref={groupRef}
-        className="rounded-2xl shadow-sm"
+        className={cn(
+          'relative rounded-2xl shadow-sm transition-colors',
+          draggingFiles && 'border-primary ring-2 ring-primary/30'
+        )}
         style={{ backgroundColor: 'var(--color-card)' }}
+        onDragEnter={(event) => {
+          if (!hasDraggedFiles(event)) return;
+          event.preventDefault();
+          dragDepthRef.current += 1;
+          setDraggingFiles(true);
+        }}
+        onDragOver={(event) => {
+          if (!hasDraggedFiles(event)) return;
+          event.preventDefault();
+          event.dataTransfer.dropEffect = 'copy';
+        }}
+        onDragLeave={(event) => {
+          if (!hasDraggedFiles(event)) return;
+          event.preventDefault();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDraggingFiles(false);
+        }}
+        onDrop={(event) => {
+          if (!hasDraggedFiles(event)) return;
+          event.preventDefault();
+          dragDepthRef.current = 0;
+          setDraggingFiles(false);
+          const dropped = Array.from(event.dataTransfer.files);
+          void attachFiles(dropped);
+        }}
       >
-        {mentions.refs.length > 0 ? (
-          <InputGroupAddon align="block-start" className="cursor-default px-3 pt-2.5">
+        {draggingFiles ? (
+          <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-primary/10 backdrop-blur-[1px]">
+            <span className="rounded-lg border border-primary/40 bg-background/95 px-3 py-1.5 text-xs font-medium text-primary shadow-sm">
+              Drop text files to attach (.txt, .csv, .md, .json…)
+            </span>
+          </div>
+        ) : null}
+        {mentions.refs.length > 0 || attachments.length > 0 ? (
+          <InputGroupAddon
+            align="block-start"
+            className="cursor-default flex-wrap gap-1.5 px-3 pt-2.5"
+          >
             <PuzzleRefChips refs={mentions.refs} onRemove={mentions.removeRef} />
+            <TextAttachmentChips
+              attachments={attachments}
+              onRemove={(id) =>
+                setAttachments((current) => current.filter((item) => item.id !== id))
+              }
+              onUnwrap={unwrapAttachment}
+            />
           </InputGroupAddon>
         ) : null}
         {voiceActive ? (
@@ -149,6 +369,7 @@ export function ChatComposer({
             mentions.syncCaret(event.currentTarget);
           }}
           onSelect={(event) => mentions.syncCaret(event.currentTarget)}
+          onPaste={handlePaste}
           placeholder={placeholder}
           aria-label="Message"
           autoFocus={autoFocus}
@@ -182,23 +403,43 @@ export function ChatComposer({
             />
           )}
           {voiceActive ? null : (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <InputGroupButton
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="rounded-full text-muted-foreground"
-                    aria-label="Mention a puzzle or collection"
-                    onClick={mentions.startMention}
-                  />
-                }
-              >
-                <AtSignIcon />
-              </TooltipTrigger>
-              <TooltipContent>Mention a puzzle or collection (@)</TooltipContent>
-            </Tooltip>
+            <>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="rounded-full text-muted-foreground"
+                      aria-label="Attach text file"
+                      disabled={readingFiles > 0}
+                      onClick={() => fileInputRef.current?.click()}
+                    />
+                  }
+                >
+                  {readingFiles > 0 ? <Spinner className="size-3.5" /> : <PaperclipIcon />}
+                </TooltipTrigger>
+                <TooltipContent>Attach text file (.txt, .csv, .md, .json…)</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <InputGroupButton
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="rounded-full text-muted-foreground"
+                      aria-label="Mention a puzzle or collection"
+                      onClick={mentions.startMention}
+                    />
+                  }
+                >
+                  <AtSignIcon />
+                </TooltipTrigger>
+                <TooltipContent>Mention a puzzle or collection (@)</TooltipContent>
+              </Tooltip>
+            </>
           )}
           {voiceActive ? null : busy && onStop ? (
             <>
