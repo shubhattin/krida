@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -32,11 +33,12 @@ import { Spinner } from '~/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
 import { useVoiceInput } from '~/components/voice/use_voice_input';
 import {
-  useVoiceAutoSend,
   VoiceMicButton,
   VoiceRecordingActions,
-  VoiceRecordingArea
+  VoiceRecordingArea,
+  type VoiceFinish
 } from '~/components/voice/VoiceControls';
+import { insertTranscript, type TextSelection } from '~/lib/voice/insert_transcript';
 import { cn } from '~/lib/utils';
 import type { GameKind } from '~/util/catalog/tags';
 import { TextAttachmentChips } from '../attachments/TextAttachmentChips';
@@ -223,44 +225,63 @@ export function ChatComposer({
   const hasDraggedFiles = (event: DragEvent) =>
     Array.from(event.dataTransfer.types).includes('Files');
 
+  /** Whether the message went out (the field is only cleared when it did). */
   const submitMessage = (messageText: string) => {
     const currentAttachments = attachmentsRef.current;
-    if (readingFiles > 0) return;
-    if (messageText.length === 0 && currentAttachments.length === 0) return;
+    if (readingFiles > 0) return false;
+    if (messageText.length === 0 && currentAttachments.length === 0) return false;
     const error = validateMessageAttachments(currentAttachments);
     if (error) {
       toast.error(error);
-      return;
+      return false;
     }
     onSend({ text: messageText, refs: mentions.refs, attachments: currentAttachments });
     setText('');
     setAttachments([]);
     mentions.clear();
+    return true;
   };
 
   // Enter queues while busy, sends when idle — the parent decides.
   const canSend = readingFiles === 0 && (text.trim().length > 0 || attachments.length > 0);
-  const [autoSend, setAutoSend] = useVoiceAutoSend();
+  // The caret when recording started: the take goes there, keeping whatever was typed around it.
+  const voiceSelectionRef = useRef<TextSelection | null>(null);
+  // Which button ended the take: the mic puts the text in the field, send sends it too.
+  const [voiceFinish, setVoiceFinish] = useState<VoiceFinish>('insert');
   const voice = useVoiceInput({
     onTranscript: (spoken) => {
-      const draft = text.trim();
-      const combined = draft ? `${draft} ${spoken}` : spoken;
-      if (autoSend) {
-        submitMessage(combined);
-        return;
-      }
-      setText(combined);
+      const inserted = insertTranscript(text, spoken, voiceSelectionRef.current);
+      if (voiceFinish === 'send' && submitMessage(inserted.text.trim())) return;
+      setText(inserted.text);
       requestAnimationFrame(() => {
         const field = textareaRef.current;
         field?.focus();
-        field?.setSelectionRange(combined.length, combined.length);
+        field?.setSelectionRange(inserted.caret, inserted.caret);
       });
     }
   });
   const voiceActive = voice.status === 'recording' || voice.status === 'transcribing';
+  const startVoice = () => {
+    const field = textareaRef.current;
+    voiceSelectionRef.current = field
+      ? { start: field.selectionStart, end: field.selectionEnd }
+      : null;
+    // A take cut off by the time limit only fills the field.
+    setVoiceFinish('insert');
+    void voice.start();
+  };
+  const { status: voiceStatus, stop: stopVoice, cancel: cancelVoice } = voice;
+  const finishVoice = useCallback(
+    (finish: VoiceFinish) => {
+      // Once the take is transcribing it is too late to change how it ends.
+      if (voiceStatus !== 'recording') return;
+      setVoiceFinish(finish);
+      stopVoice();
+    },
+    [voiceStatus, stopVoice]
+  );
 
-  // While recording: Enter finishes the take, Escape throws it away.
-  const { stop: stopVoice, cancel: cancelVoice } = voice;
+  // While recording: Enter stops and sends, Escape throws the take away.
   useEffect(() => {
     if (!voiceActive) return;
     const onKey = (event: KeyboardEvent) => {
@@ -269,12 +290,12 @@ export function ChatComposer({
         cancelVoice();
       } else if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
-        stopVoice();
+        finishVoice('send');
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [voiceActive, stopVoice, cancelVoice]);
+  }, [voiceActive, finishVoice, cancelVoice]);
 
   return (
     <form
@@ -390,17 +411,12 @@ export function ChatComposer({
           {voiceActive ? (
             <VoiceRecordingActions
               status={voice.status}
-              autoSend={autoSend}
-              onAutoSendChange={setAutoSend}
+              finishing={voiceFinish}
               onCancel={voice.cancel}
-              onFinish={voice.stop}
+              onFinish={finishVoice}
             />
           ) : (
-            <VoiceMicButton
-              status={voice.status}
-              onStart={() => void voice.start()}
-              className="ml-auto"
-            />
+            <VoiceMicButton status={voice.status} onStart={startVoice} className="ml-auto" />
           )}
           {voiceActive ? null : (
             <>

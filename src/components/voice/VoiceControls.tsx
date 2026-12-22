@@ -1,21 +1,14 @@
-import { ArrowUpIcon, CheckIcon, MicIcon, XIcon } from 'lucide-react';
-import { Checkbox } from '~/components/ui/checkbox';
+import { ArrowUpIcon, MicIcon, XIcon } from 'lucide-react';
 import { InputGroupButton } from '~/components/ui/input-group';
 import { Spinner } from '~/components/ui/spinner';
 import { Tooltip, TooltipContent, TooltipTrigger } from '~/components/ui/tooltip';
-import { useStoredValue } from '~/hooks/useStoredValue';
 import { cn } from '~/lib/utils';
 import { formatDuration } from '~/lib/voice/wav';
 import type { VoiceStatus } from './use_voice_input';
 import { VoiceWaveform } from './VoiceWaveform';
 
-const AUTO_SEND_KEY = 'agents.voice.auto_send';
-
-/** "Send as soon as it is transcribed" — on unless turned off (remembered per browser). */
-export function useVoiceAutoSend() {
-  const [stored, setStored] = useStoredValue(AUTO_SEND_KEY);
-  return [stored !== 'false', (next: boolean) => setStored(String(next))] as const;
-}
+/** How a take ends: its text goes into the field, or is sent as a message straight away. */
+export type VoiceFinish = 'insert' | 'send';
 
 export function VoiceMicButton({
   status,
@@ -105,28 +98,25 @@ export function VoiceRecordingArea({
   );
 }
 
-/** Auto-send toggle, cancel and finish buttons for the bottom bar while recording. */
+/**
+ * Bottom-bar buttons while recording: discard, mic (stop and put the text in the field at the
+ * caret) and send (stop and send the message with the text). `finishing` is the button that
+ * ended the take, which shows the spinner while it is transcribed.
+ */
 export function VoiceRecordingActions({
   status,
-  autoSend,
-  onAutoSendChange,
+  finishing,
   onCancel,
   onFinish
 }: {
   status: VoiceStatus;
-  autoSend: boolean;
-  onAutoSendChange: (next: boolean) => void;
+  finishing: VoiceFinish;
   onCancel: () => void;
-  onFinish: () => void;
+  onFinish: (finish: VoiceFinish) => void;
 }) {
   const transcribing = status === 'transcribing';
-  const finishLabel = autoSend ? 'Stop and send' : 'Stop and insert text';
   return (
     <>
-      <label className="ml-auto flex cursor-pointer items-center gap-1.5 px-1.5 text-xs text-muted-foreground select-none">
-        <Checkbox checked={autoSend} onCheckedChange={(checked) => onAutoSendChange(checked)} />
-        Auto-send
-      </label>
       <Tooltip>
         <TooltipTrigger
           render={
@@ -134,8 +124,8 @@ export function VoiceRecordingActions({
               type="button"
               variant="ghost"
               size="icon-sm"
-              className="rounded-full text-foreground/80 hover:text-foreground"
-              aria-label="Cancel recording"
+              className="ml-auto rounded-full text-foreground/80 hover:text-foreground"
+              aria-label="Discard recording"
               onClick={onCancel}
             />
           }
@@ -149,18 +139,36 @@ export function VoiceRecordingActions({
           render={
             <InputGroupButton
               type="button"
-              variant="default"
+              variant="secondary"
               size="icon-sm"
-              className="rounded-full disabled:opacity-70"
-              aria-label={finishLabel}
+              className="rounded-full text-red-600 hover:text-red-700 disabled:opacity-60 dark:text-red-400 dark:hover:text-red-300"
+              aria-label="Stop and insert text"
               disabled={transcribing}
-              onClick={onFinish}
+              onClick={() => onFinish('insert')}
             />
           }
         >
-          {transcribing ? <Spinner /> : autoSend ? <ArrowUpIcon /> : <CheckIcon />}
+          {transcribing && finishing === 'insert' ? <Spinner /> : <MicIcon />}
         </TooltipTrigger>
-        <TooltipContent>{finishLabel} (Enter)</TooltipContent>
+        <TooltipContent>Stop and insert text</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <InputGroupButton
+              type="button"
+              variant="default"
+              size="icon-sm"
+              className="rounded-full disabled:opacity-60"
+              aria-label="Stop and send"
+              disabled={transcribing}
+              onClick={() => onFinish('send')}
+            />
+          }
+        >
+          {transcribing && finishing === 'send' ? <Spinner /> : <ArrowUpIcon />}
+        </TooltipTrigger>
+        <TooltipContent>Stop and send (Enter)</TooltipContent>
       </Tooltip>
     </>
   );
