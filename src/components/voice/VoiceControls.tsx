@@ -10,13 +10,19 @@ import { VoiceWaveform } from './VoiceWaveform';
 /** How a take ends: its text goes into the field, or is sent as a message straight away. */
 export type VoiceFinish = 'insert' | 'send';
 
+/** The red mic that ends a take and puts its text in the field (composer and dictation). */
+export const DICTATE_INSERT_CLASS =
+  'rounded-full text-red-600 hover:text-red-700 disabled:opacity-60 dark:text-red-400 dark:hover:text-red-300';
+
 export function VoiceMicButton({
   status,
   onStart,
+  disabled = false,
   className
 }: {
   status: VoiceStatus;
   onStart: () => void;
+  disabled?: boolean;
   className?: string;
 }) {
   const requesting = status === 'requesting';
@@ -30,7 +36,7 @@ export function VoiceMicButton({
             size="icon-sm"
             className={cn('rounded-full text-foreground/80 hover:text-foreground', className)}
             aria-label="Voice input"
-            disabled={requesting}
+            disabled={requesting || disabled}
             onClick={onStart}
           />
         }
@@ -141,7 +147,7 @@ export function VoiceRecordingActions({
               type="button"
               variant="secondary"
               size="icon-sm"
-              className="rounded-full text-red-600 hover:text-red-700 disabled:opacity-60 dark:text-red-400 dark:hover:text-red-300"
+              className={DICTATE_INSERT_CLASS}
               aria-label="Stop and insert text"
               disabled={transcribing}
               onClick={() => onFinish('insert')}

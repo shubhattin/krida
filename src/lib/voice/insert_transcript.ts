@@ -4,6 +4,9 @@ export type TextSelection = { start: number; end: number };
 /** A field's text after a take was put in, and where the caret goes. */
 export type InsertedTranscript = { text: string; caret: number };
 
+/** A field dictation can go into. */
+export type DictationField = HTMLTextAreaElement | HTMLInputElement;
+
 /** Punctuation that sits right after a word, so no space is put before it. */
 const CLOSING_PUNCTUATION = /^[\s.,!?;:)\]}…'"”’]/;
 
@@ -31,4 +34,26 @@ export function insertTranscript(
     text: `${before}${inserted}${after}`,
     caret: before.length + lead.length + words.length
   };
+}
+
+/** The field's caret / selection right now (null when it has none, e.g. an `<input type=email>`). */
+export function readSelection(
+  field: Pick<DictationField, 'selectionStart' | 'selectionEnd'> | null | undefined
+): TextSelection | null {
+  if (field?.selectionStart == null) return null;
+  return { start: field.selectionStart, end: field.selectionEnd ?? field.selectionStart };
+}
+
+/** Once the new text has rendered, focus the field with the caret at `caret`. */
+export function focusFieldAt(getField: () => DictationField | null | undefined, caret: number) {
+  requestAnimationFrame(() => {
+    const field = getField();
+    if (!field) return;
+    field.focus();
+    try {
+      field.setSelectionRange(caret, caret);
+    } catch {
+      // Input types without a caret (email, number) refuse a selection.
+    }
+  });
 }
