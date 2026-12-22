@@ -30,6 +30,7 @@ import { Input } from '~/components/ui/input';
 import { Label } from '~/components/ui/label';
 import { Spinner } from '~/components/ui/spinner';
 import { Textarea } from '~/components/ui/textarea';
+import { DictateButton } from '~/components/voice/DictateButton';
 import { cn } from '~/lib/utils';
 import { puzzleEditorHref, useAgentChat, type AddedPuzzle } from '../chat/agent_chat_context';
 import { IssueList, ProposalMeta } from './ProposalMeta';
@@ -407,6 +408,7 @@ function ReviewRevisionNoteBox({
   onReviseThis: () => void;
   busy: boolean;
 }) {
+  const noteRef = useRef<HTMLTextAreaElement>(null);
   return (
     <section className="flex flex-col gap-2 rounded-xl border border-border/80 bg-muted/25 p-3">
       <div className="flex items-center justify-between gap-2">
@@ -427,15 +429,27 @@ function ReviewRevisionNoteBox({
           new proposal rather than updating the saved puzzle.
         </p>
       ) : null}
-      <Textarea
-        id={`review-note-${slot.rootId}`}
-        value={note}
-        onChange={(event) => onNoteChange(event.currentTarget.value)}
-        placeholder="e.g. Replace यमुना with सरस्वती, shorten the description, or swap clue #3…"
-        rows={2}
-        disabled={slot.revising}
-        className="min-h-14 resize-y bg-background text-sm"
-      />
+      <div className="relative">
+        <Textarea
+          ref={noteRef}
+          id={`review-note-${slot.rootId}`}
+          value={note}
+          onChange={(event) => onNoteChange(event.currentTarget.value)}
+          placeholder="e.g. Replace यमुना with सरस्वती, shorten the description, or swap clue #3…"
+          rows={2}
+          disabled={slot.revising}
+          className="min-h-14 resize-y bg-background pr-10 text-sm"
+        />
+        {/* Keyed per puzzle: stepping with J / K drops a take rather than putting it in the next note. */}
+        <DictateButton
+          key={slot.rootId}
+          fieldRef={noteRef}
+          value={note}
+          onChange={onNoteChange}
+          disabled={slot.revising}
+          className="absolute right-1.5 bottom-1.5"
+        />
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         {note.trim().length > 0 ? (
           <Button

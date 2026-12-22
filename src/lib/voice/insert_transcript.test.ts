@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { insertTranscript } from './insert_transcript';
+import { insertTranscript, readSelection } from './insert_transcript';
 
 describe('insertTranscript', () => {
   it('fills an empty field', () => {
@@ -46,5 +46,16 @@ describe('insertTranscript', () => {
 
   it('leaves the text alone for an empty take', () => {
     expect(insertTranscript('abc', '   ', { start: 1, end: 2 })).toEqual({ text: 'abc', caret: 2 });
+  });
+});
+
+describe('readSelection', () => {
+  it('reads the caret / selection of a field', () => {
+    expect(readSelection({ selectionStart: 2, selectionEnd: 5 })).toEqual({ start: 2, end: 5 });
+  });
+
+  it('is null without a field or a caret', () => {
+    expect(readSelection(null)).toBeNull();
+    expect(readSelection({ selectionStart: null, selectionEnd: null })).toBeNull();
   });
 });
