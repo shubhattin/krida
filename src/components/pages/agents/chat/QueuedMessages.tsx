@@ -52,7 +52,8 @@ export function QueuedMessages({
       {queue.map((item, index) => {
         const extras = [
           ...item.refs.map(mentionToken),
-          ...item.attachments.map((file) => file.name)
+          ...item.attachments.map((file) => file.name),
+          ...item.images.map((image) => image.name)
         ];
         const label =
           extras.length > 0

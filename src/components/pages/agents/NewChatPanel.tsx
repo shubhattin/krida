@@ -254,7 +254,7 @@ export function NewChatPanel() {
                 size="sm"
                 disabled={create_mut.isPending || needsGame}
                 className="h-auto rounded-full py-1.5 whitespace-normal"
-                onClick={() => start({ text: suggestion, refs: [], attachments: [] })}
+                onClick={() => start({ text: suggestion, refs: [], attachments: [], images: [] })}
               >
                 {suggestion}
               </Button>

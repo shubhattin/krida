@@ -45,6 +45,7 @@ import { Route as AdminAgentsChatIdRouteImport } from './routes/admin/agents/$ch
 import { Route as AnveshiauthAuthRouteImport } from './routes/anveshi/(auth)/_auth'
 import { Route as AnveshipublicPublicRouteImport } from './routes/anveshi/(public)/_public'
 import { Route as ApiAgentsChatRouteImport } from './routes/api/agents/chat'
+import { Route as ApiAgentsImagesRouteImport } from './routes/api/agents/images'
 import { Route as ApiAgentsTranscribeRouteImport } from './routes/api/agents/transcribe'
 import { Route as ApiQstashSave_ai_batch_resultsRouteImport } from './routes/api/qstash/save_ai_batch_results'
 import { Route as ApiQstashSchedule_listingRouteImport } from './routes/api/qstash/schedule_listing'
@@ -292,6 +293,11 @@ const AnveshipublicPublicRoute = AnveshipublicPublicRouteImport.update({
 const ApiAgentsChatRoute = ApiAgentsChatRouteImport.update({
   id: '/api/agents/chat',
   path: '/api/agents/chat',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAgentsImagesRoute = ApiAgentsImagesRouteImport.update({
+  id: '/api/agents/images',
+  path: '/api/agents/images',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAgentsTranscribeRoute = ApiAgentsTranscribeRouteImport.update({
@@ -716,6 +722,7 @@ export interface FileRoutesByFullPath {
   '/collections/$slug': typeof HubCollectionsSlugRoute
   '/admin/agents/$chatId': typeof AdminAgentsChatIdRoute
   '/api/agents/chat': typeof ApiAgentsChatRoute
+  '/api/agents/images': typeof ApiAgentsImagesRoute
   '/api/agents/transcribe': typeof ApiAgentsTranscribeRoute
   '/api/qstash/save_ai_batch_results': typeof ApiQstashSave_ai_batch_resultsRoute
   '/api/qstash/schedule_listing': typeof ApiQstashSchedule_listingRoute
@@ -810,6 +817,7 @@ export interface FileRoutesByTo {
   '/collections/$slug': typeof HubCollectionsSlugRoute
   '/admin/agents/$chatId': typeof AdminAgentsChatIdRoute
   '/api/agents/chat': typeof ApiAgentsChatRoute
+  '/api/agents/images': typeof ApiAgentsImagesRoute
   '/api/agents/transcribe': typeof ApiAgentsTranscribeRoute
   '/api/qstash/save_ai_batch_results': typeof ApiQstashSave_ai_batch_resultsRoute
   '/api/qstash/schedule_listing': typeof ApiQstashSchedule_listingRoute
@@ -904,6 +912,7 @@ export interface FileRoutesById {
   '/anveshi/(auth)/_auth': typeof AnveshiauthAuthRouteWithChildren
   '/anveshi/(public)/_public': typeof AnveshipublicPublicRouteWithChildren
   '/api/agents/chat': typeof ApiAgentsChatRoute
+  '/api/agents/images': typeof ApiAgentsImagesRoute
   '/api/agents/transcribe': typeof ApiAgentsTranscribeRoute
   '/api/qstash/save_ai_batch_results': typeof ApiQstashSave_ai_batch_resultsRoute
   '/api/qstash/schedule_listing': typeof ApiQstashSchedule_listingRoute
@@ -1012,6 +1021,7 @@ export interface FileRouteTypes {
     | '/collections/$slug'
     | '/admin/agents/$chatId'
     | '/api/agents/chat'
+    | '/api/agents/images'
     | '/api/agents/transcribe'
     | '/api/qstash/save_ai_batch_results'
     | '/api/qstash/schedule_listing'
@@ -1106,6 +1116,7 @@ export interface FileRouteTypes {
     | '/collections/$slug'
     | '/admin/agents/$chatId'
     | '/api/agents/chat'
+    | '/api/agents/images'
     | '/api/agents/transcribe'
     | '/api/qstash/save_ai_batch_results'
     | '/api/qstash/schedule_listing'
@@ -1199,6 +1210,7 @@ export interface FileRouteTypes {
     | '/anveshi/(auth)/_auth'
     | '/anveshi/(public)/_public'
     | '/api/agents/chat'
+    | '/api/agents/images'
     | '/api/agents/transcribe'
     | '/api/qstash/save_ai_batch_results'
     | '/api/qstash/schedule_listing'
@@ -1301,6 +1313,7 @@ export interface RootRouteChildren {
   CrosswordSplatRoute: typeof CrosswordSplatRoute
   TagsListRoute: typeof TagsListRoute
   ApiAgentsChatRoute: typeof ApiAgentsChatRoute
+  ApiAgentsImagesRoute: typeof ApiAgentsImagesRoute
   ApiAgentsTranscribeRoute: typeof ApiAgentsTranscribeRoute
   ApiQstashSave_ai_batch_resultsRoute: typeof ApiQstashSave_ai_batch_resultsRoute
   ApiQstashSchedule_listingRoute: typeof ApiQstashSchedule_listingRoute
@@ -1562,6 +1575,13 @@ declare module '@tanstack/react-router' {
       path: '/api/agents/chat'
       fullPath: '/api/agents/chat'
       preLoaderRoute: typeof ApiAgentsChatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/agents/images': {
+      id: '/api/agents/images'
+      path: '/api/agents/images'
+      fullPath: '/api/agents/images'
+      preLoaderRoute: typeof ApiAgentsImagesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/agents/transcribe': {
@@ -2441,6 +2461,7 @@ const rootRouteChildren: RootRouteChildren = {
   CrosswordSplatRoute: CrosswordSplatRoute,
   TagsListRoute: TagsListRoute,
   ApiAgentsChatRoute: ApiAgentsChatRoute,
+  ApiAgentsImagesRoute: ApiAgentsImagesRoute,
   ApiAgentsTranscribeRoute: ApiAgentsTranscribeRoute,
   ApiQstashSave_ai_batch_resultsRoute: ApiQstashSave_ai_batch_resultsRoute,
   ApiQstashSchedule_listingRoute: ApiQstashSchedule_listingRoute,

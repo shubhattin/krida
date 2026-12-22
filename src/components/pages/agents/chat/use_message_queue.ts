@@ -12,6 +12,7 @@ const withId = (message: ComposerMessage): QueuedMessage => ({
   text: message.text,
   refs: [...message.refs],
   attachments: [...message.attachments],
+  images: [...message.images],
   id: nextQueuedId()
 });
 

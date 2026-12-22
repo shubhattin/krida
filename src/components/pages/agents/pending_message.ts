@@ -20,7 +20,8 @@ function readStored(chatId: string): ComposerMessage | undefined {
     return {
       text: message.text ?? '',
       refs: message.refs ?? [],
-      attachments: message.attachments ?? []
+      attachments: message.attachments ?? [],
+      images: message.images ?? []
     };
   } catch {
     return undefined;
