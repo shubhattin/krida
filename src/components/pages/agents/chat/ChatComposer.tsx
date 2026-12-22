@@ -146,7 +146,8 @@ export function ChatComposer({
   editTicket = null,
   chatImageCount = 0
 }: {
-  onSend: (message: ComposerMessage) => void;
+  /** `false` means the message was refused: the composer then keeps its text and attachments. */
+  onSend: (message: ComposerMessage) => boolean | void;
   onStop?: () => void;
   busy: boolean;
   placeholder?: string;
@@ -315,12 +316,14 @@ export function ChatComposer({
       toast.error(error);
       return false;
     }
-    onSend({
+    const accepted = onSend({
       text: messageText,
       refs: mentions.refs,
       attachments: currentAttachments,
-      images: imageAttachments.take()
+      images: currentImages
     });
+    if (accepted === false) return false;
+    imageAttachments.take();
     setText('');
     setAttachments([]);
     mentions.clear();

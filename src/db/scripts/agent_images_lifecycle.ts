@@ -14,6 +14,7 @@ import { z } from 'zod';
 import {
   GetBucketLifecycleConfigurationCommand,
   PutBucketLifecycleConfigurationCommand,
+  type PutBucketLifecycleConfigurationCommandInput,
   S3Client,
   type LifecycleRule
 } from '@aws-sdk/client-s3';
@@ -53,22 +54,31 @@ const s3 = new S3Client({
 });
 const bucket = envs.AWS_S3_FILES_BUCKET_NAME;
 
-async function readRules(): Promise<LifecycleRule[]> {
+/** The bucket's lifecycle config as it is now (the rules and the bucket-wide transition size). */
+async function readConfig() {
   try {
     const current = await s3.send(new GetBucketLifecycleConfigurationCommand({ Bucket: bucket }));
-    return current.Rules ?? [];
+    return {
+      rules: current.Rules ?? [],
+      transitionMinSize: current.TransitionDefaultMinimumObjectSize
+    };
   } catch (error) {
-    if (error instanceof Error && error.name === 'NoSuchLifecycleConfiguration') return [];
+    if (error instanceof Error && error.name === 'NoSuchLifecycleConfiguration') {
+      const rules: LifecycleRule[] = [];
+      return { rules, transitionMinSize: undefined };
+    }
     throw error;
   }
 }
 
 async function main() {
   const apply = process.argv.includes('--apply');
-  const before = await readRules();
+  const { rules: before, transitionMinSize } = await readConfig();
   const after = [...before.filter((rule) => rule.ID !== RULE_ID), pendingImagesRule];
 
   console.log(`Bucket: ${bucket}`);
+  // Written back unchanged: leaving it out would reset the bucket's setting to the default.
+  console.log(`Transition default minimum object size: ${transitionMinSize ?? '(not set)'}`);
   console.log('Before:', JSON.stringify({ Rules: before }, null, 2));
   console.log('After:', JSON.stringify({ Rules: after }, null, 2));
 
@@ -76,12 +86,12 @@ async function main() {
     console.log('\nDry run: nothing written. Re-run with --apply to save the "After" rules.');
     return;
   }
-  await s3.send(
-    new PutBucketLifecycleConfigurationCommand({
-      Bucket: bucket,
-      LifecycleConfiguration: { Rules: after }
-    })
-  );
+  const input: PutBucketLifecycleConfigurationCommandInput = {
+    Bucket: bucket,
+    LifecycleConfiguration: { Rules: after }
+  };
+  if (transitionMinSize) input.TransitionDefaultMinimumObjectSize = transitionMinSize;
+  await s3.send(new PutBucketLifecycleConfigurationCommand(input));
   console.log(`\nSaved lifecycle rule ${RULE_ID}.`);
 }
 

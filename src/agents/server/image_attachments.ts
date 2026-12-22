@@ -6,6 +6,7 @@ import {
   validateMessageImages
 } from '~/agents/image_attachments';
 import type { AgentUIMessage } from '~/agents/ui_message';
+import { findAgentChat } from '~/agents/server/chat_store';
 import { BadRequestError } from '~/effect/errors';
 import { ObjectStorage } from '~/effect/storage';
 
@@ -54,13 +55,13 @@ export const loadConversationImageBytes = Effect.fn('agents.load_image_bytes')(f
   const loaded = yield* Effect.forEach(
     keys,
     (key) =>
-      storage
-        .getAgentImageBytes(key)
-        .pipe(
-          Effect.catch((error) =>
-            Effect.logWarning('Could not read agent chat image', error).pipe(Effect.as(null))
-          )
-        ),
+      storage.getAgentImageBytes(key).pipe(
+        // One retry for a passing S3 hiccup before the model is told the image is gone.
+        Effect.retry({ times: 1 }),
+        Effect.catch((error) =>
+          Effect.logWarning('Could not read agent chat image', error).pipe(Effect.as(null))
+        )
+      ),
     { concurrency: 8 }
   );
   keys.forEach((key, index) => {
@@ -80,3 +81,21 @@ export const deleteAgentImagesQuietly = Effect.fn('agents.delete_images')(functi
     .deleteAgentImages(keys)
     .pipe(Effect.catch((error) => Effect.logWarning('Could not delete agent chat images', error)));
 });
+
+/**
+ * After a failed save: if the chat is gone (deleted mid-reply), delete the new message's images.
+ * The chat's stored images went with it, but these were already marked sent, so they'd never
+ * expire. When the chat can't be looked up, the images are kept.
+ */
+export const deleteImagesOfVanishedChat = Effect.fn('agents.delete_vanished_chat_images')(
+  function* (chatId: string, incoming: AgentUIMessage) {
+    const keys = collectImageKeys([incoming]);
+    if (keys.length === 0) return;
+    const gone = yield* findAgentChat(chatId).pipe(
+      Effect.as(false),
+      Effect.catchTag('NotFoundError', () => Effect.succeed(true)),
+      Effect.catch(() => Effect.succeed(false))
+    );
+    if (gone) yield* deleteAgentImagesQuietly(keys);
+  }
+);

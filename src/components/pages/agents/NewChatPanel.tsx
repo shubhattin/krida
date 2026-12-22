@@ -57,7 +57,8 @@ export function NewChatPanel() {
   const start = (message: ComposerMessage) => {
     if (needsGame) {
       toast.error('Pick a game for the Puzzle Creator first');
-      return;
+      // Refused: the composer keeps the draft and its attachments.
+      return false;
     }
     const id = nanoid(16);
     setPendingMessage(id, message);

@@ -35,6 +35,7 @@ import { generateChatTitle } from '~/agents/server/chat_title';
 import { createReplyMeter } from '~/agents/server/cost';
 import {
   acceptIncomingImages,
+  deleteImagesOfVanishedChat,
   loadConversationImageBytes
 } from '~/agents/server/image_attachments';
 import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
@@ -254,6 +255,14 @@ async function handleChat(request: Request): Promise<Response> {
       const meter = createReplyMeter(model, undefined);
       // Same bytes every turn (never a changing signed URL), so the prompt cache keeps working.
       const imageBytes = yield* loadConversationImageBytes(messages);
+      // An image just confirmed in S3 that still can't be read is a passing failure: refuse the
+      // turn (Retry works) rather than tell the model the image is gone.
+      const unread = messageImageAttachments(incoming).find((image) => !imageBytes.has(image.key));
+      if (unread) {
+        return yield* Effect.fail(
+          BadRequestError.make({ message: `Couldn't read “${unread.name}” — try again.` })
+        );
+      }
       const convertDataPart = createAgentDataPartConverter(imageBytes);
 
       yield* setChatStreaming(id, true);
@@ -289,6 +298,11 @@ async function handleChat(request: Request): Promise<Response> {
             await appRuntime.runPromise(
               saveAgentMessages({ chatId: id, messages: finished, model, title })
             );
+          } catch (cause) {
+            // The chat was deleted mid-reply: its stored images went with it, but this message's
+            // were already marked sent (so they never expire) and are referenced nowhere now.
+            await appRuntime.runPromise(deleteImagesOfVanishedChat(id, incoming));
+            throw cause;
           } finally {
             stopWatching();
             await appRuntime.runPromise(setChatStreaming(id, false));
