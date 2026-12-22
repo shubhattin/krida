@@ -104,6 +104,25 @@ export type TextAttachmentData = {
   source?: 'file' | 'paste';
 };
 
+/**
+ * An image attached to a user message. Only metadata lives here (and in `agent_messages.parts`);
+ * the bytes are in S3 under `key`, read server-side each turn and shown via `/api/agents/images`.
+ */
+export type ImageAttachmentData = {
+  /** Client id for the chip. */
+  id: string;
+  /** `<alias>/agent_chat_images/<random>.webp|.jpg` */
+  key: string;
+  /** Original file name, or `pasted-image-N.webp`. */
+  name: string;
+  mediaType: 'image/webp' | 'image/jpeg';
+  /** Stored bytes. */
+  size: number;
+  /** Post-resize dimensions. */
+  width: number;
+  height: number;
+};
+
 /** One targeted revision note referencing an earlier puzzle proposal in the same chat. */
 export type RevisionRequestItem = {
   tool_call_id: string;
@@ -126,6 +145,7 @@ export type AgentDataTypes = {
   puzzle_ref: PuzzleRefData;
   collection_ref: CollectionRefData;
   text_attachment: TextAttachmentData;
+  image_attachment: ImageAttachmentData;
   revision_request: RevisionRequestData;
 };
 

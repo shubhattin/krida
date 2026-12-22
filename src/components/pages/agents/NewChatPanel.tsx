@@ -57,7 +57,8 @@ export function NewChatPanel() {
   const start = (message: ComposerMessage) => {
     if (needsGame) {
       toast.error('Pick a game for the Puzzle Creator first');
-      return;
+      // Refused: the composer keeps the draft and its attachments.
+      return false;
     }
     const id = nanoid(16);
     setPendingMessage(id, message);
@@ -254,7 +255,7 @@ export function NewChatPanel() {
                 size="sm"
                 disabled={create_mut.isPending || needsGame}
                 className="h-auto rounded-full py-1.5 whitespace-normal"
-                onClick={() => start({ text: suggestion, refs: [], attachments: [] })}
+                onClick={() => start({ text: suggestion, refs: [], attachments: [], images: [] })}
               >
                 {suggestion}
               </Button>

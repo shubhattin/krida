@@ -3,12 +3,13 @@ import { consumeStream, convertToModelMessages, createIdGenerator, validateUIMes
 import { Effect } from 'effect';
 import { z } from 'zod';
 import { resolveCollectionRefs, resolvePuzzleRefs } from '~/agents/context/build_context';
+import { messageImageAttachments } from '~/agents/image_attachments';
 import { agent_model_id_schema } from '~/agents/models';
 import {
   AGENT_DATA_SCHEMAS,
   MAX_COLLECTION_REFS,
   MAX_PUZZLE_REFS,
-  mentionRefToModelText,
+  createAgentDataPartConverter,
   messageCollectionRefs,
   messagePuzzleRefs
 } from '~/agents/puzzle_refs';
@@ -32,6 +33,11 @@ import {
 } from '~/agents/server/chat_store';
 import { generateChatTitle } from '~/agents/server/chat_title';
 import { createReplyMeter } from '~/agents/server/cost';
+import {
+  acceptIncomingImages,
+  deleteImagesOfVanishedChat,
+  loadConversationImageBytes
+} from '~/agents/server/image_attachments';
 import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
 import { BadRequestError } from '~/effect/errors';
 import { runRouteEffect } from '~/effect/run';
@@ -54,7 +60,7 @@ const firstText = (message: AgentUIMessage) => {
     .join(' ')
     .trim();
   if (text) return text;
-  const files = messageTextAttachments(message);
+  const files = [...messageTextAttachments(message), ...messageImageAttachments(message)];
   if (files.length > 0) {
     return `Attached ${files.map((file) => file.name).join(', ')}`;
   }
@@ -236,6 +242,8 @@ async function handleChat(request: Request): Promise<Response> {
       }
       const withRevisions = yield* sanitizeRevisionRequests(id, incoming, proposalHistory);
       const messages = [...validated.slice(0, -1), yield* attachMentionRefs(withRevisions)];
+      // Last check before streaming: confirms the uploads exist and marks them sent.
+      yield* acceptIncomingImages(incoming, history);
 
       // Title the chat in parallel with the first reply.
       const newMessage = messages.at(-1)!;
@@ -245,6 +253,17 @@ async function handleChat(request: Request): Promise<Response> {
           : null;
 
       const meter = createReplyMeter(model, undefined);
+      // Same bytes every turn (never a changing signed URL), so the prompt cache keeps working.
+      const imageBytes = yield* loadConversationImageBytes(messages);
+      // An image just confirmed in S3 that still can't be read is a passing failure: refuse the
+      // turn (Retry works) rather than tell the model the image is gone.
+      const unread = messageImageAttachments(incoming).find((image) => !imageBytes.has(image.key));
+      if (unread) {
+        return yield* Effect.fail(
+          BadRequestError.make({ message: `Couldn't read “${unread.name}” — try again.` })
+        );
+      }
+      const convertDataPart = createAgentDataPartConverter(imageBytes);
 
       yield* setChatStreaming(id, true);
       const stop = new AbortController();
@@ -254,7 +273,7 @@ async function handleChat(request: Request): Promise<Response> {
           prompt: withHistoryCacheBreakpoint(
             await convertToModelMessages<AgentUIMessage>(messages, {
               tools,
-              convertDataPart: mentionRefToModelText
+              convertDataPart
             })
           ),
           abortSignal: stop.signal
@@ -279,6 +298,11 @@ async function handleChat(request: Request): Promise<Response> {
             await appRuntime.runPromise(
               saveAgentMessages({ chatId: id, messages: finished, model, title })
             );
+          } catch (cause) {
+            // The chat was deleted mid-reply: its stored images went with it, but this message's
+            // were already marked sent (so they never expire) and are referenced nowhere now.
+            await appRuntime.runPromise(deleteImagesOfVanishedChat(id, incoming));
+            throw cause;
           } finally {
             stopWatching();
             await appRuntime.runPromise(setChatStreaming(id, false));

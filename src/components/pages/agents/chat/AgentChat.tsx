@@ -11,15 +11,22 @@ import { describeCreatorOptions, resolveCreatorOptions } from '~/agents/creator_
 import type { AgentModelId } from '~/agents/models';
 import { GAME_GUIDES } from '~/agents/prompts/games';
 import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
+import { countChatImages } from '~/agents/image_attachments';
 
-/** A composed message as UI parts: mentions, text attachments, then the text (if non-empty). */
-const toUserParts = ({ text, refs, attachments }: ComposerMessage): AgentUIMessage['parts'] => [
+/** A composed message as UI parts: mentions, text files, images, then the text (if non-empty). */
+const toUserParts = ({
+  text,
+  refs,
+  attachments,
+  images
+}: ComposerMessage): AgentUIMessage['parts'] => [
   ...refs.map((data) =>
     'kind' in data
       ? { type: 'data-puzzle_ref' as const, data }
       : { type: 'data-collection_ref' as const, data }
   ),
   ...attachments.map((data) => ({ type: 'data-text_attachment' as const, data })),
+  ...images.map((data) => ({ type: 'data-image_attachment' as const, data })),
   ...(text.trim().length > 0 ? [{ type: 'text' as const, text }] : [])
 ];
 import { GAME_APP_ICON_SRC } from '~/components/GameAppIcon';
@@ -35,6 +42,7 @@ import {
 import { AGENT_SUGGESTIONS } from '../agent_meta';
 import { ContextDialog } from '../context/ContextDialog';
 import { takePendingMessage } from '../pending_message';
+import { discardAgentImage } from '../attachments/image_upload';
 import { AddPuzzleDialog } from '../puzzle/AddPuzzleDialog';
 import { buildProposalRegistry } from '../puzzle/proposal_slots';
 import { PuzzleReviewDialog, type ReviewSession } from '../puzzle/PuzzleReviewDialog';
@@ -269,17 +277,41 @@ export function AgentChat({ data }: { data: AgentChatData }) {
       requestServerStop();
       stop();
     }
-    sendNow({ text: item.text, refs: item.refs, attachments: item.attachments });
+    sendNow({
+      text: item.text,
+      refs: item.refs,
+      attachments: item.attachments,
+      images: item.images
+    });
   };
 
   const editQueued = (id: string) => {
     const item = messaging.take(id);
     if (!item) return;
     setEditTicket((ticket) => ({
-      message: { text: item.text, refs: item.refs, attachments: item.attachments },
+      message: {
+        text: item.text,
+        refs: item.refs,
+        attachments: item.attachments,
+        images: item.images
+      },
       nonce: (ticket?.nonce ?? 0) + 1
     }));
   };
+
+  // A dropped draft's images were never sent: let storage drop them now.
+  const removeQueued = (id: string) => {
+    const item = messaging.take(id);
+    for (const image of item?.images ?? []) discardAgentImage(image.key);
+  };
+
+  // Sent + queued images count toward the chat's image cap.
+  const chatImageCount = useMemo(
+    () =>
+      countChatImages(messages) +
+      messaging.queue.reduce((sum, item) => sum + item.images.length, 0),
+    [messages, messaging.queue]
+  );
 
   // A run that finished normally (no error, not stopped, no tool continuation pending)
   // picks up the first queued draft. After an error or Stop the queue stays for the user.
@@ -290,7 +322,14 @@ export function AgentChat({ data }: { data: AgentChatData }) {
     if (!wasBusy || status !== 'ready' || error || stoppedManually.current) return;
     if (hasPendingToolInput(messages)) return;
     const next = messaging.takeFirst();
-    if (next) sendNow({ text: next.text, refs: next.refs, attachments: next.attachments });
+    if (next) {
+      sendNow({
+        text: next.text,
+        refs: next.refs,
+        attachments: next.attachments,
+        images: next.images
+      });
+    }
   }, [status, error, messages, messaging, sendNow]);
 
   // A reply generated elsewhere (background stream, another tab) lands in the DB while this
@@ -417,7 +456,9 @@ export function AgentChat({ data }: { data: AgentChatData }) {
                     variant="outline"
                     size="sm"
                     className="h-auto rounded-full py-1.5 whitespace-normal"
-                    onClick={() => send({ text: suggestion, refs: [], attachments: [] })}
+                    onClick={() =>
+                      send({ text: suggestion, refs: [], attachments: [], images: [] })
+                    }
                   >
                     {suggestion}
                   </Button>
@@ -487,7 +528,7 @@ export function AgentChat({ data }: { data: AgentChatData }) {
             queue={messaging.queue}
             onEdit={editQueued}
             onSendNow={sendQueuedNow}
-            onRemove={messaging.remove}
+            onRemove={removeQueued}
           />
           <ChatComposer
             busy={busy}
@@ -501,6 +542,7 @@ export function AgentChat({ data }: { data: AgentChatData }) {
             toolbar={<ModelPicker value={model} onChange={setModel} disabled={busy} />}
             mentionGame={chat.game_kind}
             editTicket={editTicket}
+            chatImageCount={chatImageCount}
             autoFocus
           />
         </div>

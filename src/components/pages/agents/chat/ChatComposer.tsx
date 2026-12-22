@@ -10,6 +10,7 @@ import {
 import { nanoid } from 'nanoid';
 import { ArrowUpIcon, AtSignIcon, PaperclipIcon, SquareIcon } from 'lucide-react';
 import { toast } from 'sonner';
+import { IMAGE_FILE_ACCEPT, isImageFile, validateMessageImages } from '~/agents/image_attachments';
 import {
   LARGE_PASTE_THRESHOLD,
   MAX_TEXT_ATTACHMENT_CHARS,
@@ -22,7 +23,7 @@ import {
   readTextAttachmentFiles,
   validateMessageAttachments
 } from '~/agents/text_attachments';
-import type { MentionRefData, TextAttachmentData } from '~/agents/ui_message';
+import type { ImageAttachmentData, MentionRefData, TextAttachmentData } from '~/agents/ui_message';
 import {
   InputGroup,
   InputGroupAddon,
@@ -41,7 +42,9 @@ import {
 import { insertTranscript, type TextSelection } from '~/lib/voice/insert_transcript';
 import { cn } from '~/lib/utils';
 import type { GameKind } from '~/util/catalog/tags';
+import { ComposerImageChips } from '../attachments/ImageAttachmentChips';
 import { TextAttachmentChips } from '../attachments/TextAttachmentChips';
+import { useImageAttachments } from '../attachments/use_image_attachments';
 import { PuzzleMentionMenu } from '../mentions/PuzzleMentionMenu';
 import { PuzzleRefChips } from '../mentions/PuzzleRefChips';
 import { useMentions } from '../mentions/use_puzzle_mentions';
@@ -50,7 +53,23 @@ export type ComposerMessage = {
   text: string;
   refs: MentionRefData[];
   attachments: TextAttachmentData[];
+  /** Uploaded images (metadata only; the bytes are in storage). */
+  images: ImageAttachmentData[];
 };
+
+/** The picker takes text files and images alike. */
+const FILE_ACCEPT = `${TEXT_FILE_ACCEPT},${IMAGE_FILE_ACCEPT}`;
+
+/** Clipboard files; some browsers only expose a pasted screenshot through `items`. */
+function clipboardFiles(data: DataTransfer): File[] {
+  const files = Array.from(data.files);
+  if (files.length > 0) return files;
+  return Array.from(data.items).flatMap((item) => {
+    if (item.kind !== 'file') return [];
+    const file = item.getAsFile();
+    return file ? [file] : [];
+  });
+}
 
 /** Merge newly read files into current attachments while strictly enforcing count and size caps. */
 function mergeValidatedAttachments(
@@ -78,10 +97,43 @@ function mergeValidatedAttachments(
   return { next, errors };
 }
 
+/** Paperclip: picks text files and images; spins while files are read or uploaded. */
+function AttachButton({
+  readingFiles,
+  uploading,
+  onClick
+}: {
+  readingFiles: boolean;
+  uploading: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <InputGroupButton
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-full text-foreground/80 hover:text-foreground"
+            aria-label="Attach images or text files"
+            disabled={readingFiles}
+            onClick={onClick}
+          />
+        }
+      >
+        {readingFiles || uploading ? <Spinner className="size-3.5" /> : <PaperclipIcon />}
+      </TooltipTrigger>
+      <TooltipContent>Attach images or text files (.txt, .csv, .md, .json…)</TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * Message field: Enter sends, Shift+Enter adds a line, Stop while the agent replies.
  * `@` mentions a puzzle or a collection (any game; `mentionGame` first for puzzles),
- * attaching it as context. Text files can be attached via picker, drag-and-drop, or large paste.
+ * attaching it as context. Text files and images can be attached via picker, drag-and-drop,
+ * or paste (large pasted text becomes a text file).
  */
 export function ChatComposer({
   onSend,
@@ -91,9 +143,11 @@ export function ChatComposer({
   toolbar,
   autoFocus,
   mentionGame = null,
-  editTicket = null
+  editTicket = null,
+  chatImageCount = 0
 }: {
-  onSend: (message: ComposerMessage) => void;
+  /** `false` means the message was refused: the composer then keeps its text and attachments. */
+  onSend: (message: ComposerMessage) => boolean | void;
   onStop?: () => void;
   busy: boolean;
   placeholder?: string;
@@ -104,6 +158,8 @@ export function ChatComposer({
   mentionGame?: GameKind | null;
   /** Editing a queued draft puts its text + refs back here (nonce bumps per edit). */
   editTicket?: { message: ComposerMessage; nonce: number } | null;
+  /** Images already sent or queued in this chat (for the per-chat cap). */
+  chatImageCount?: number;
 }) {
   const [text, setText] = useState('');
   const [attachments, setAttachments] = useState<TextAttachmentData[]>([]);
@@ -116,6 +172,7 @@ export function ChatComposer({
   const groupRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const imageAttachments = useImageAttachments({ chatImageCount });
   const mentions = useMentions({
     text,
     setText,
@@ -128,9 +185,10 @@ export function ChatComposer({
     if (!editTicket) return;
     setText(editTicket.message.text);
     setAttachments(editTicket.message.attachments);
+    imageAttachments.restore(editTicket.message.images);
     mentions.restoreRefs(editTicket.message.refs);
     textareaRef.current?.focus();
-    // `mentions` intentionally omitted: the ticket nonce is the only trigger.
+    // `mentions` / `imageAttachments` intentionally omitted: the ticket nonce is the only trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editTicket]);
 
@@ -155,15 +213,29 @@ export function ChatComposer({
     }
   };
 
+  /** Route picked / dropped / pasted files: images upload, everything else is read as text. */
+  const attachAny = (files: readonly File[], options?: { pasted?: boolean }) => {
+    const images = files.filter(isImageFile);
+    const others = files.filter((file) => !isImageFile(file));
+    if (images.length > 0) imageAttachments.addFiles(images, options);
+    if (others.length > 0) void attachFiles(others);
+  };
+
   const handlePaste = (event: ClipboardEvent<HTMLTextAreaElement>) => {
-    const pastedFiles = Array.from(event.clipboardData.files);
+    const pastedFiles = clipboardFiles(event.clipboardData);
     const pastedText = event.clipboardData.getData('text/plain');
     // Only take the file-paste path when clipboard actually holds a supported text file
-    // (or has no plain text). Spreadsheet/doc apps often attach an image alongside plain text.
+    // (or has no plain text, e.g. a screenshot). Spreadsheet/doc apps often attach an image
+    // alongside plain text: that paste stays text.
     const hasSupportedTextFile = pastedFiles.some((file) => isAllowedTextFile(file));
     if (pastedFiles.length > 0 && (hasSupportedTextFile || pastedText.length === 0)) {
       event.preventDefault();
-      void attachFiles(hasSupportedTextFile ? pastedFiles.filter(isAllowedTextFile) : pastedFiles);
+      attachAny(
+        hasSupportedTextFile
+          ? pastedFiles.filter((file) => isAllowedTextFile(file) || isImageFile(file))
+          : pastedFiles,
+        { pasted: true }
+      );
       return;
     }
     if (pastedText.length <= LARGE_PASTE_THRESHOLD) return;
@@ -228,14 +300,30 @@ export function ChatComposer({
   /** Whether the message went out (the field is only cleared when it did). */
   const submitMessage = (messageText: string) => {
     const currentAttachments = attachmentsRef.current;
-    if (readingFiles > 0) return false;
-    if (messageText.length === 0 && currentAttachments.length === 0) return false;
-    const error = validateMessageAttachments(currentAttachments);
+    if (readingFiles > 0 || imageAttachments.uploading) return false;
+    if (imageAttachments.failed) {
+      toast.error('Retry or remove the images that failed to upload.');
+      return false;
+    }
+    const currentImages = imageAttachments.ready;
+    if (messageText.length === 0 && currentAttachments.length === 0 && currentImages.length === 0) {
+      return false;
+    }
+    const error =
+      validateMessageAttachments(currentAttachments) ??
+      validateMessageImages(currentImages, chatImageCount);
     if (error) {
       toast.error(error);
       return false;
     }
-    onSend({ text: messageText, refs: mentions.refs, attachments: currentAttachments });
+    const accepted = onSend({
+      text: messageText,
+      refs: mentions.refs,
+      attachments: currentAttachments,
+      images: currentImages
+    });
+    if (accepted === false) return false;
+    imageAttachments.take();
     setText('');
     setAttachments([]);
     mentions.clear();
@@ -243,7 +331,11 @@ export function ChatComposer({
   };
 
   // Enter queues while busy, sends when idle — the parent decides.
-  const canSend = readingFiles === 0 && (text.trim().length > 0 || attachments.length > 0);
+  const hasChips = mentions.refs.length + attachments.length + imageAttachments.images.length > 0;
+  const canSend =
+    readingFiles === 0 &&
+    !imageAttachments.uploading &&
+    (text.trim().length > 0 || attachments.length > 0 || imageAttachments.ready.length > 0);
   // The caret when recording started: the take goes there, keeping whatever was typed around it.
   const voiceSelectionRef = useRef<TextSelection | null>(null);
   // Which button ended the take: the mic puts the text in the field, send sends it too.
@@ -309,13 +401,13 @@ export function ChatComposer({
       <input
         ref={fileInputRef}
         type="file"
-        accept={TEXT_FILE_ACCEPT}
+        accept={FILE_ACCEPT}
         multiple
         hidden
         onChange={(event) => {
           const picked = event.currentTarget.files ? Array.from(event.currentTarget.files) : [];
           event.currentTarget.value = '';
-          void attachFiles(picked);
+          attachAny(picked);
         }}
       />
       <InputGroup
@@ -347,18 +439,17 @@ export function ChatComposer({
           event.preventDefault();
           dragDepthRef.current = 0;
           setDraggingFiles(false);
-          const dropped = Array.from(event.dataTransfer.files);
-          void attachFiles(dropped);
+          attachAny(Array.from(event.dataTransfer.files));
         }}
       >
         {draggingFiles ? (
           <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-primary/10 backdrop-blur-[1px]">
             <span className="rounded-lg border border-primary/40 bg-background/95 px-3 py-1.5 text-xs font-medium text-primary shadow-sm">
-              Drop text files to attach (.txt, .csv, .md, .json…)
+              Drop images or text files to attach
             </span>
           </div>
         ) : null}
-        {mentions.refs.length > 0 || attachments.length > 0 ? (
+        {hasChips ? (
           <InputGroupAddon
             align="block-start"
             className="cursor-default flex-wrap gap-1.5 px-3 pt-2.5"
@@ -370,6 +461,12 @@ export function ChatComposer({
                 setAttachments((current) => current.filter((item) => item.id !== id))
               }
               onUnwrap={unwrapAttachment}
+            />
+            <ComposerImageChips
+              images={imageAttachments.images}
+              onRemove={imageAttachments.remove}
+              onRetry={imageAttachments.retry}
+              onUploadedLoad={imageAttachments.releasePreview}
             />
           </InputGroupAddon>
         ) : null}
@@ -420,24 +517,11 @@ export function ChatComposer({
           )}
           {voiceActive ? null : (
             <>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <InputGroupButton
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      className="rounded-full text-foreground/80 hover:text-foreground"
-                      aria-label="Attach text file"
-                      disabled={readingFiles > 0}
-                      onClick={() => fileInputRef.current?.click()}
-                    />
-                  }
-                >
-                  {readingFiles > 0 ? <Spinner className="size-3.5" /> : <PaperclipIcon />}
-                </TooltipTrigger>
-                <TooltipContent>Attach text file (.txt, .csv, .md, .json…)</TooltipContent>
-              </Tooltip>
+              <AttachButton
+                readingFiles={readingFiles > 0}
+                uploading={imageAttachments.uploading}
+                onClick={() => fileInputRef.current?.click()}
+              />
               <Tooltip>
                 <TooltipTrigger
                   render={

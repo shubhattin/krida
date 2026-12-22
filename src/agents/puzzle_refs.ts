@@ -1,6 +1,7 @@
-import type { DataUIPart, TextPart } from 'ai';
+import type { DataUIPart, FilePart, TextPart } from 'ai';
 import { z } from 'zod';
 import { game_kind_schema } from '~/util/catalog/tags';
+import { image_attachment_schema, imageAttachmentToModelPart } from '~/agents/image_attachments';
 import { revision_request_schema, revisionRequestToModelText } from '~/agents/revision_requests';
 import { text_attachment_schema, textAttachmentToModelText } from '~/agents/text_attachments';
 import type {
@@ -38,6 +39,7 @@ export const AGENT_DATA_SCHEMAS = {
   puzzle_ref: puzzle_ref_schema,
   collection_ref: collection_ref_schema,
   text_attachment: text_attachment_schema,
+  image_attachment: image_attachment_schema,
   revision_request: revision_request_schema
 };
 
@@ -80,6 +82,20 @@ export function mentionRefToModelText(part: DataUIPart<AgentDataTypes>): TextPar
     return { type: 'text', text: revisionRequestToModelText(part.data) };
   }
   return undefined;
+}
+
+/**
+ * `convertDataPart` with image support. `convertDataPart` is sync, so the image bytes are
+ * fetched beforehand (`imageBytes`, by S3 key); an image whose bytes are missing becomes a
+ * short note instead.
+ */
+export function createAgentDataPartConverter(imageBytes: ReadonlyMap<string, Uint8Array>) {
+  return (part: DataUIPart<AgentDataTypes>): TextPart | FilePart | undefined => {
+    if (part.type === 'data-image_attachment') {
+      return imageAttachmentToModelPart(part.data, imageBytes.get(part.data.key));
+    }
+    return mentionRefToModelText(part);
+  };
 }
 
 /** Back-compat alias: puzzle mentions render the same way through the unified converter. */

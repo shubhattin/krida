@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest';
 import type { ComposerMessage } from './ChatComposer';
 import { appendQueued, dropQueued, takeQueued } from './use_message_queue';
 
-const message = (text: string): ComposerMessage => ({ text, refs: [], attachments: [] });
+const message = (text: string): ComposerMessage => ({
+  text,
+  refs: [],
+  attachments: [],
+  images: []
+});
 
 describe('message queue helpers', () => {
   it('appends drafts in order with unique ids', () => {

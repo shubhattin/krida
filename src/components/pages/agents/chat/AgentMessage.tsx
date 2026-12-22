@@ -3,11 +3,13 @@ import { isToolUIPart } from 'ai';
 import { BotIcon, RefreshCwIcon } from 'lucide-react';
 import { mentionToken, messageCollectionRefs, messagePuzzleRefs } from '~/agents/puzzle_refs';
 import { messageRevisionRequests } from '~/agents/revision_requests';
+import { messageImageAttachments } from '~/agents/image_attachments';
 import { messageTextAttachments } from '~/agents/text_attachments';
 import type { AgentUIMessage, RevisionRequestItem } from '~/agents/ui_message';
 import { Bubble, BubbleContent } from '~/components/ui/bubble';
 import { Message, MessageContent } from '~/components/ui/message';
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '~/components/ui/trace';
+import { MessageImageAttachments } from '../attachments/ImageAttachmentChips';
 import { TextAttachmentChips } from '../attachments/TextAttachmentChips';
 import { PuzzleRefChips } from '../mentions/PuzzleRefChips';
 import { ProposalNeedsFixes, PuzzleProposalCard } from '../puzzle/PuzzleProposalCard';
@@ -95,6 +97,7 @@ function RevisionRequestList({ items }: { items: RevisionRequestItem[] }) {
 export function UserMessage({ message }: { message: AgentUIMessage }) {
   const refs = [...messagePuzzleRefs(message), ...messageCollectionRefs(message)];
   const attachments = messageTextAttachments(message);
+  const images = messageImageAttachments(message);
   const revisions = messageRevisionRequests(message);
   const text = messageText(message).trim();
 
@@ -107,6 +110,7 @@ export function UserMessage({ message }: { message: AgentUIMessage }) {
             <TextAttachmentChips attachments={attachments} className="justify-end" />
           </div>
         ) : null}
+        <MessageImageAttachments images={images} className="justify-end" />
         {revisions.length > 0 || text.length > 0 ? (
           <Bubble align="end" variant="muted">
             <BubbleContent className="flex flex-col gap-2">

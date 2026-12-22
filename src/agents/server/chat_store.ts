@@ -7,8 +7,10 @@ import type { GameKind } from '~/util/catalog/tags';
 import type { AgentKind } from '~/agents/agent_kinds';
 import { buildPuzzleContext } from '~/agents/context/build_context';
 import { resolveCreatorOptions, type CreatorOptions } from '~/agents/creator_options';
+import { collectImageKeys, removedImageKeys } from '~/agents/image_attachments';
 import type { AgentModelId } from '~/agents/models';
 import type { AgentUIMessage } from '~/agents/ui_message';
+import { deleteAgentImagesQuietly } from './image_attachments';
 
 export type AgentChatRow = typeof agent_chats.$inferSelect;
 
@@ -114,7 +116,12 @@ export const saveAgentMessages = Effect.fn('agents.save_messages')(function* (in
   model: AgentModelId;
   title?: string;
 }) {
-  yield* dbTransaction('agents.save_messages', async (tx) => {
+  const { previous, kept } = yield* dbTransaction('agents.save_messages', async (tx) => {
+    // The stored conversation before the rewrite: images only it used are deleted afterwards.
+    const previousRows = await tx
+      .select({ parts: agent_messages.parts })
+      .from(agent_messages)
+      .where(eq(agent_messages.chat_id, input.chatId));
     // Message ids come from the client: ignore any that belong to another chat instead of
     // overwriting that chat's rows via the id-keyed upsert below.
     const incomingIds = input.messages.map((message) => message.id);
@@ -168,7 +175,11 @@ export const saveAgentMessages = Effect.fn('agents.save_messages')(function* (in
         title: input.title || undefined
       })
       .where(eq(agent_chats.id, input.chatId));
+    // Nothing is deleted when there was nothing to save.
+    return { previous: previousRows, kept: messages.length > 0 ? messages : previousRows };
   });
+  // An edited or regenerated message may keep its image: delete only keys no kept message uses.
+  yield* deleteAgentImagesQuietly(removedImageKeys(previous, kept));
 });
 
 export const renameAgentChat = Effect.fn('agents.rename_chat')(function* (
@@ -218,9 +229,17 @@ export const isChatStopRequested = Effect.fn('agents.is_stop_requested')(functio
 });
 
 export const deleteAgentChat = Effect.fn('agents.delete_chat')(function* (id: string) {
+  // Collect the chat's image keys first: its messages cascade away with the chat.
+  const rows = yield* dbRun('agents.delete_chat_images', (client) =>
+    client
+      .select({ parts: agent_messages.parts })
+      .from(agent_messages)
+      .where(eq(agent_messages.chat_id, id))
+  );
   yield* dbRun('agents.delete_chat', (client) =>
     client.delete(agent_chats).where(eq(agent_chats.id, id)).returning()
   );
+  yield* deleteAgentImagesQuietly(collectImageKeys(rows));
 });
 
 /** Rebuild the frozen puzzle context. The next turn misses the prompt cache once. */
