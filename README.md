@@ -51,7 +51,7 @@ Solve Sanskrit crossword grids with across and down clues.
 - **Auth**: Better Auth (Google sign-in)
 - **Server effects**: [Effect](https://effect.website) for database / AI / storage layers
 - **Transliteration**: `lipilekhika`
-- **AI**: OpenAI image generation + OpenRouter for prompt generation
+- **AI**: OpenAI image generation + Vercel AI Gateway for prompt generation
 - **Storage**: S3 + CloudFront
 - **Deployment**: Vercel (Nitro)
 

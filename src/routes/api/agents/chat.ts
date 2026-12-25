@@ -21,7 +21,6 @@ import {
 } from '~/agents/text_attachments';
 import { buildProposalTurnHistory, type ProposalTurnHistory } from '~/agents/tools/propose_puzzle';
 import { createAgent } from '~/agents/server/create_agent';
-import { withHistoryCacheBreakpoint } from '~/agents/server/chat_messages';
 import {
   findAgentChat,
   isChatStopRequested,
@@ -270,12 +269,10 @@ async function handleChat(request: Request): Promise<Response> {
       const stopWatching = watchForStop(id, stop);
       const result = yield* Effect.promise(async () =>
         agent.stream({
-          prompt: withHistoryCacheBreakpoint(
-            await convertToModelMessages<AgentUIMessage>(messages, {
-              tools,
-              convertDataPart
-            })
-          ),
+          prompt: await convertToModelMessages<AgentUIMessage>(messages, {
+            tools,
+            convertDataPart
+          }),
           abortSignal: stop.signal
         })
       ).pipe(

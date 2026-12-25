@@ -60,12 +60,6 @@ export function agentInstructionSections(chat: {
 }
 
 export function toSystemMessages(sections: InstructionSection[]): SystemModelMessage[] {
-  const messages: SystemModelMessage[] = sections.map((section) => ({
-    role: 'system',
-    content: section.content
-  }));
-  // OpenAI caches prefixes automatically; Anthropic (via OpenRouter) needs the breakpoint.
-  const last = messages.at(-1);
-  if (last) last.providerOptions = { openrouter: { cacheControl: { type: 'ephemeral' } } };
-  return messages;
+  // No cache marks: the agent's `gateway: { caching: 'auto' }` places them for every provider.
+  return sections.map((section) => ({ role: 'system', content: section.content }));
 }

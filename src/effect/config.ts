@@ -14,7 +14,6 @@ const AppConfigSchema = Schema.Struct({
   awsSecretAccessKey: NonEmptyString,
   awsS3BucketName: NonEmptyString,
   openaiApiKey: NonEmptyString,
-  openrouterApiKey: NonEmptyString,
   qstashToken: NonEmptyString,
   guestClaimSecret: SigningSecret,
   betterAuthUrl: NonEmptyString,
@@ -26,7 +25,12 @@ const AppConfigSchema = Schema.Struct({
   /** Vercel production (not preview / local). */
   isProductionDeployment: Schema.Boolean,
   // optionals
-  turnstileSecretKey: Schema.optional(NonEmptyString)
+  turnstileSecretKey: Schema.optional(NonEmptyString),
+  /**
+   * Vercel AI Gateway key, only for local / non-Vercel runs: on Vercel the gateway authenticates
+   * through the deployment's OIDC token, so leave it unset there.
+   */
+  aiGatewayApiKey: Schema.optional(NonEmptyString)
 });
 
 type AppConfigDecoded = typeof AppConfigSchema.Type;
@@ -37,7 +41,7 @@ type RedactedConfigKeys =
   | 'upstashRedisToken'
   | 'awsSecretAccessKey'
   | 'openaiApiKey'
-  | 'openrouterApiKey'
+  | 'aiGatewayApiKey'
   | 'qstashToken'
   | 'guestClaimSecret'
   | 'turnstileSecretKey';
@@ -48,10 +52,10 @@ export type AppConfigService = Omit<AppConfigDecoded, RedactedConfigKeys> & {
   readonly upstashRedisToken: Redacted.Redacted<string>;
   readonly awsSecretAccessKey: Redacted.Redacted<string>;
   readonly openaiApiKey: Redacted.Redacted<string>;
-  readonly openrouterApiKey: Redacted.Redacted<string>;
   readonly qstashToken: Redacted.Redacted<string>;
   readonly guestClaimSecret: Redacted.Redacted<string>;
   readonly turnstileSecretKey: Redacted.Redacted<string> | undefined;
+  readonly aiGatewayApiKey: Redacted.Redacted<string> | undefined;
 };
 
 /** Resolve Postgres URL from DB_MODE for app runtime and Drizzle Kit scripts. */
@@ -77,10 +81,10 @@ const loadConfig = Effect.fn('loadConfig')(function* () {
     awsSecretAccessKey: env.AWS_SECRET_ACCESS_KEY,
     awsS3BucketName: env.AWS_S3_FILES_BUCKET_NAME,
     openaiApiKey: env.OPENAI_API_KEY,
-    openrouterApiKey: env.OPENROUTER_API_KEY,
     qstashToken: env.QSTASH_TOKEN,
     guestClaimSecret: env.GUEST_CLAIM_SECRET,
     turnstileSecretKey: env.TURNSTILE_SECRET_KEY,
+    aiGatewayApiKey: env.AI_GATEWAY_API_KEY || undefined,
     betterAuthUrl: env.VITE_BETTER_AUTH_URL,
     siteUrl: env.VITE_SITE_URL,
     cloudfrontUrl: env.VITE_AWS_CLOUDFRONT_URL,
@@ -109,12 +113,12 @@ const loadConfig = Effect.fn('loadConfig')(function* () {
     awsSecretAccessKey: Redacted.make(data.awsSecretAccessKey),
     awsS3BucketName: data.awsS3BucketName,
     openaiApiKey: Redacted.make(data.openaiApiKey),
-    openrouterApiKey: Redacted.make(data.openrouterApiKey),
     qstashToken: Redacted.make(data.qstashToken),
     guestClaimSecret: Redacted.make(data.guestClaimSecret),
     turnstileSecretKey: data.turnstileSecretKey
       ? Redacted.make(data.turnstileSecretKey)
       : undefined,
+    aiGatewayApiKey: data.aiGatewayApiKey ? Redacted.make(data.aiGatewayApiKey) : undefined,
     betterAuthUrl: data.betterAuthUrl,
     siteUrl: data.siteUrl,
     cloudfrontUrl: data.cloudfrontUrl,

@@ -5,6 +5,7 @@ import { ImageAssetSchemaZod } from '~/db/schema_zod';
 import { dbRun, type TxOrDb } from '~/effect/database';
 import { PROJECT_S3_ALIAS, KRIDAS } from '~/constants';
 import { AiProvider } from '~/effect/ai';
+import { MODEL_GEMINI_4_NEON, MODEL_GPT_6_LUNA } from '~/util/ai/gateway_models';
 import { ImageProcessor } from '~/effect/image';
 import { DatabaseError, NotFoundError, BadRequestError } from '~/effect/errors';
 import { reportSwallowedError } from '~/effect/report';
@@ -23,15 +24,16 @@ export const IMAGE_CONFIG = {
   IMAGE_GEN_DIMS: '1536x1024'
 } as const;
 
-export const OPENROUTER_MODELS = {
+/** Vercel AI Gateway model IDs per task (see `~/util/ai/gateway_models`). */
+export const AI_GATEWAY_MODELS = {
   /** Puzzle card + collection cover image prompts (single and batch). */
-  image_prompt: 'google/gemini-4-neon',
-  file_name: 'openai/gpt-5.4-nano',
-  image_generation: 'openai/gpt-5.4-image-2',
-  more_hints: 'openai/gpt-5.6-luna',
-  word_meanings: 'openai/gpt-5.6-luna'
+  image_prompt: MODEL_GEMINI_4_NEON,
+  file_name: MODEL_GPT_6_LUNA,
+  more_hints: MODEL_GPT_6_LUNA,
+  word_meanings: MODEL_GPT_6_LUNA
 } as const;
 
+/** Direct OpenAI model names (OpenAI API key, not the gateway). */
 export const OPENAI_MODELS = {
   image_generation: 'gpt-image-2.5-sunburst'
 } as const;
@@ -214,8 +216,8 @@ export const generateImagePrompt = Effect.fn('generateImagePrompt')(function* (
   const ai = yield* AiProvider;
   const response = yield* ai.generateObject({
     operation: 'generate_image_prompt',
-    provider: 'openrouter',
-    model: ai.openrouterModel(OPENROUTER_MODELS.image_prompt),
+    provider: 'gateway',
+    modelId: AI_GATEWAY_MODELS.image_prompt,
     system: resolveImageSystemPrompt(system_prompt_override, subject),
     prompt: buildImagePromptUserPrompt(title, description, words, extra_instructions, subject),
     schema: image_prompt_response_schema
@@ -228,8 +230,8 @@ export const generateFileNameAndDescription = Effect.fn('generateFileNameAndDesc
     const ai = yield* AiProvider;
     return yield* ai.generateObject({
       operation: 'generate_file_name_and_description',
-      provider: 'openrouter',
-      model: ai.openrouterModel(OPENROUTER_MODELS.file_name),
+      provider: 'gateway',
+      modelId: AI_GATEWAY_MODELS.file_name,
       system:
         'Generate a short file_name (2–4 words, underscores, lowercase) and a 4-5 word description for the image prompt provided.',
       prompt: image_prompt,

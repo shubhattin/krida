@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { PadajalaPuzzleWord } from '~/db/schema_zod';
 import { AiProvider, aiInvalidOutputRetryPolicy } from '~/effect/ai';
 import { AiProviderError } from '~/effect/errors';
-import { OPENROUTER_MODELS } from '~/util/ai/image_gen';
+import { AI_GATEWAY_MODELS } from '~/util/ai/image_gen';
 import { padajalaActiveWords } from '~/util/puzzle/word_list';
 import { more_hints_schema, type MoreHintsType } from '~/util/ai/ai_content_schemas';
 
@@ -74,19 +74,19 @@ export const get_padajala_more_hints = Effect.fn('get_padajala_more_hints')(func
   const output = yield* Effect.gen(function* () {
     const result = yield* ai.generateObject({
       operation: 'more_hints',
-      provider: 'openrouter',
-      model: ai.openrouterModel(OPENROUTER_MODELS.more_hints),
+      provider: 'gateway',
+      modelId: AI_GATEWAY_MODELS.more_hints,
       system: SYSTEM_PROMPT,
       prompt: `Title: ${puzzle.title}\nDescription: ${puzzle.description}\n\nEntries:\n${entries}`,
       schema: more_hints_schema,
-      openrouterReasoningEffort: 'medium'
+      reasoningEffort: 'medium'
     });
 
     if (result.hints.length !== activeWords.length) {
       return yield* Effect.fail(
         AiProviderError.make({
           operation: 'more_hints',
-          provider: 'openrouter',
+          provider: 'gateway',
           cause: new Error(
             `More hints count mismatch for slug: ${puzzle.slug} (expected ${activeWords.length}, got ${result.hints.length})`
           )

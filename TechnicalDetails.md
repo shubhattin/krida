@@ -10,7 +10,7 @@
 - **Auth**: Better Auth (Google sign-in)
 - **Client state**: Jotai
 - **Transliteration**: [`lipilekhika`](https://lipilekhika.in)
-- **AI**: OpenAI image generation for puzzle/collection art, OpenRouter for prompt + metadata generation
+- **AI**: OpenAI image generation for puzzle/collection art, Vercel AI Gateway for prompt + metadata generation, agent chat, web search and speech-to-text
 - **Storage**: S3 (assets) + CloudFront (delivery)
 - **Scheduling**: QStash (listing schedules)
 - **Analytics**: PostHog
