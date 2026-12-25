@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject
+} from 'react';
 import { useChat } from '@ai-sdk/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { inferRouterOutputs } from '@trpc/server';
@@ -37,7 +45,8 @@ import {
   MessageScrollerContent,
   MessageScrollerItem,
   MessageScrollerProvider,
-  MessageScrollerViewport
+  MessageScrollerViewport,
+  useMessageScroller
 } from '~/components/ui/message-scroller';
 import { AGENT_SUGGESTIONS } from '../agent_meta';
 import { ContextDialog } from '../context/ContextDialog';
@@ -173,6 +182,25 @@ function AgentChatHeader({
   );
 }
 
+/** Scrolls to the bottom and re-engages bottom-following whenever a new turn is sent. */
+function ScrollToBottomEffect({
+  pendingRef,
+  messageCount,
+  status
+}: {
+  pendingRef: RefObject<boolean>;
+  messageCount: number;
+  status: string;
+}) {
+  const { scrollToEnd } = useMessageScroller();
+  useLayoutEffect(() => {
+    if (!pendingRef.current) return;
+    pendingRef.current = false;
+    scrollToEnd({ behavior: 'auto' });
+  }, [pendingRef, messageCount, status, scrollToEnd]);
+  return null;
+}
+
 export function AgentChat({ data }: { data: AgentChatData }) {
   const { chat } = data;
   const trpc = useTRPC();
@@ -183,6 +211,10 @@ export function AgentChat({ data }: { data: AgentChatData }) {
   const [contextOpen, setContextOpen] = useState(false);
   const [reviewSession, setReviewSession] = useState<ReviewSession | null>(null);
   const [addTarget, setAddTarget] = useState<AddDialogTarget | null>(null);
+  const pendingScrollToBottomRef = useRef(false);
+  const requestScrollToBottom = useCallback(() => {
+    pendingScrollToBottomRef.current = true;
+  }, []);
   const { reviewNotes, setReviewNote, clearReviewNotes, markSent, confirmSent, restoreSent } =
     useReviewNotesState();
 
@@ -251,9 +283,10 @@ export function AgentChat({ data }: { data: AgentChatData }) {
     (message: ComposerMessage) => {
       sentLocally.current = true;
       stoppedManually.current = false;
+      requestScrollToBottom();
       void sendMessage({ parts: toUserParts(message) }, { body: { model } });
     },
-    [sendMessage, model]
+    [sendMessage, model, requestScrollToBottom]
   );
 
   const send = (message: ComposerMessage) => {
@@ -382,13 +415,14 @@ export function AgentChat({ data }: { data: AgentChatData }) {
       if (items.length === 0 || busy) return;
       sentLocally.current = true;
       stoppedManually.current = false;
+      requestScrollToBottom();
       markSent(items, rootIds);
       void sendMessage(
         { parts: [{ type: 'data-revision_request', data: { items } }] },
         { body: { model } }
       );
     },
-    [busy, markSent, model, sendMessage]
+    [busy, markSent, model, requestScrollToBottom, sendMessage]
   );
   const chatContextValue = useMemo(
     () => ({
@@ -467,6 +501,11 @@ export function AgentChat({ data }: { data: AgentChatData }) {
             </div>
           ) : (
             <MessageScrollerProvider autoScroll>
+              <ScrollToBottomEffect
+                pendingRef={pendingScrollToBottomRef}
+                messageCount={messages.length}
+                status={status}
+              />
               <MessageScroller>
                 <MessageScrollerViewport>
                   <MessageScrollerContent
@@ -474,11 +513,7 @@ export function AgentChat({ data }: { data: AgentChatData }) {
                     className="mx-auto w-full max-w-3xl gap-6 px-4 py-6"
                   >
                     {messages.map((message) => (
-                      <MessageScrollerItem
-                        key={message.id}
-                        messageId={message.id}
-                        scrollAnchor={message.role === 'user'}
-                      >
+                      <MessageScrollerItem key={message.id} messageId={message.id}>
                         {message.role === 'user' ? (
                           <UserMessage message={message} />
                         ) : (
@@ -506,7 +541,10 @@ export function AgentChat({ data }: { data: AgentChatData }) {
                               size="xs"
                               variant="outline"
                               className="self-start"
-                              onClick={() => void regenerate({ body: { model } })}
+                              onClick={() => {
+                                requestScrollToBottom();
+                                void regenerate({ body: { model } });
+                              }}
                             >
                               <RotateCcwIcon />
                               Retry
