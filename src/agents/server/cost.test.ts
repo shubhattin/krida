@@ -1,6 +1,6 @@
 import type { DeepPartial, TextStreamPart, ToolSet } from 'ai';
 import { describe, expect, it } from 'vitest';
-import { createReplyMeter, openrouterCost } from './cost';
+import { createReplyMeter, estimateTokenCost, extractStepCost } from './cost';
 
 type StreamPart = TextStreamPart<ToolSet>;
 
@@ -12,7 +12,7 @@ const part = <T extends StreamPart['type']>(
 const step = (cost: number, input: number, cached: number, output: number) =>
   part({
     type: 'finish-step',
-    providerMetadata: { openrouter: { usage: { cost } } },
+    providerMetadata: { gateway: { cost: String(cost) } },
     usage: {
       inputTokens: input,
       outputTokens: output,
@@ -21,11 +21,62 @@ const step = (cost: number, input: number, cached: number, output: number) =>
     }
   });
 
-describe('openrouterCost', () => {
-  it('reads the charged cost and ignores anything else', () => {
-    expect(openrouterCost({ openrouter: { usage: { cost: 0.0123 } } })).toBe(0.0123);
-    expect(openrouterCost({ openai: { responseId: 'x' } })).toBe(0);
-    expect(openrouterCost(undefined)).toBe(0);
+describe('extractStepCost', () => {
+  it('reads the Vercel AI Gateway cost, a numeric string', () => {
+    expect(extractStepCost({ gateway: { cost: '0.00030765' } })).toBe(0.00030765);
+    expect(extractStepCost({ gateway: { cost: '0.0000038' } })).toBe(0.0000038);
+  });
+
+  it('reads a numeric gateway cost', () => {
+    expect(extractStepCost({ gateway: { cost: 0.0123 } })).toBe(0.0123);
+  });
+
+  it('falls back to the OpenRouter cost', () => {
+    expect(extractStepCost({ openrouter: { usage: { cost: 0.0123 } } })).toBe(0.0123);
+  });
+
+  it('prefers the gateway cost over the token estimate', () => {
+    const usage = { inputTokens: 1_000_000, outputTokens: 0 };
+    expect(extractStepCost({ gateway: { cost: '0.5' } }, 'openai/gpt-6-luna', usage)).toBe(0.5);
+  });
+
+  it('ignores a cost that is not a finite number', () => {
+    expect(extractStepCost({ gateway: { cost: 'n/a' } })).toBe(0);
+    expect(extractStepCost({ gateway: { generationId: 'x' } })).toBe(0);
+  });
+
+  it('estimates from token rates when a direct provider reports no cost', () => {
+    const usage = {
+      inputTokens: 1_000_000,
+      inputTokenDetails: { noCacheTokens: 200_000, cacheReadTokens: 800_000, cacheWriteTokens: 0 },
+      outputTokens: 100_000
+    };
+    // 0.2M × $2 + 0.8M × $0.10 + 0.1M × $10
+    expect(extractStepCost({ anthropic: {} }, 'anthropic/claude-sonnet-5.5', usage)).toBeCloseTo(
+      1.48
+    );
+    // A direct provider's own model ID (no `creator/` prefix) matches too.
+    expect(extractStepCost({ openai: { responseId: 'x' } }, 'gpt-6-luna', usage)).toBeCloseTo(
+      0.02 + 0.008 + 0.05
+    );
+  });
+
+  it('derives uncached input when the provider gives only totals', () => {
+    const usage = {
+      inputTokens: 1_000_000,
+      inputTokenDetails: { cacheReadTokens: 500_000 },
+      outputTokens: 0
+    };
+    // 0.5M × $4 + 0.5M × $0.20
+    expect(estimateTokenCost('anthropic/claude-opus-5.5', usage)).toBeCloseTo(2.1);
+  });
+
+  it('is 0 with nothing to go on', () => {
+    expect(extractStepCost(undefined)).toBe(0);
+    expect(extractStepCost({ openai: { responseId: 'x' } })).toBe(0);
+    expect(extractStepCost(undefined, 'unknown/model', { inputTokens: 10, outputTokens: 10 })).toBe(
+      0
+    );
   });
 });
 

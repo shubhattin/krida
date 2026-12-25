@@ -9,6 +9,7 @@ import { buildProposalTurnHistory, createProposePuzzleTool } from '~/agents/tool
 import { sqlQueryTool } from '~/agents/tools/sql_query';
 import { createWebSearchTool } from '~/agents/tools/web_search';
 import type { CreatorOptions } from '~/agents/creator_options';
+import { gatewayProviderOptions } from '~/util/ai/gateway_models';
 import type { AgentContextSnapshot, AgentUIMessage, AgentUITools } from '~/agents/ui_message';
 
 /** The tools as the UI message type knows them; `propose_puzzle` only for the creator. */
@@ -23,7 +24,7 @@ export const resolveAgentModel = Effect.fn('agents.resolve_model')(function* (
   modelId: AgentModelId
 ) {
   const ai = yield* AiProvider;
-  return ai.openrouterModel(AGENT_MODELS[modelId].providerModelId);
+  return ai.gatewayModel(AGENT_MODELS[modelId].providerModelId);
 });
 
 export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {
@@ -39,7 +40,7 @@ export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {
 
   const tools: AgentTools = {
     sql_query: sqlQueryTool,
-    web_search: createWebSearchTool(searchModel)
+    web_search: createWebSearchTool(searchModel, AGENT_MODELS[AGENT_UTILITY_MODEL].providerModelId)
   };
   if (chat.agent_kind === 'puzzle_creator' && chat.game_kind) {
     tools.propose_puzzle = createProposePuzzleTool(chat.game_kind, {
@@ -53,7 +54,11 @@ export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {
     instructions: toSystemMessages(agentInstructionSections(chat)),
     tools,
     stopWhen: stepCountIs(MAX_STEPS),
-    providerOptions: { openrouter: { reasoning: { effort: 'medium' } } }
+    // Gateway caching places the breakpoints (system prompt, history) for Anthropic models.
+    providerOptions: gatewayProviderOptions(AGENT_MODELS[chat.model].providerModelId, {
+      reasoning: 'medium',
+      summaries: true
+    })
   });
   return { agent, tools };
 });

@@ -25,6 +25,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
+    "@ai-sdk/gateway": "^3.0.219",
     "@ai-sdk/openai": "^3.0.131",
     "@ai-sdk/react": "^3.0.315",
     "@aws-sdk/s3-request-presigner": "^3.1075.0",
@@ -51,7 +52,6 @@
     "@fontsource/noto-sans-siddham": "^5.2.5",
     "@fontsource/roboto": "^5.3.0",
     "@neondatabase/serverless": "^1.1.0",
-    "@openrouter/ai-sdk-provider": "^2.10.0",
     "@shadcn/react": "^0.3.1",
     "@streamdown/code": "^2.0.0",
     "@tailwindcss/vite": "^4.3.3",

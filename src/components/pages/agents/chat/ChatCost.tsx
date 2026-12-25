@@ -47,7 +47,7 @@ export function ReplyCost({ metadata }: { metadata: AgentMessageMetadata | undef
         </span>
         {tokens ? <span className="text-muted-foreground tabular-nums">{tokens}</span> : null}
         <span className="text-muted-foreground/70">
-          As charged by OpenRouter, cache discounts included.
+          As charged by the AI provider, cache discounts included.
         </span>
       </PopoverContent>
     </Popover>
@@ -126,7 +126,7 @@ export function ChatCost({ messages }: { messages: AgentUIMessage[] }) {
           </span>
         ) : null}
         <span className="text-muted-foreground/70">
-          As charged by OpenRouter, cache discounts included; chat titles not counted.
+          As charged by the AI provider, cache discounts included; chat titles not counted.
         </span>
       </PopoverContent>
     </Popover>

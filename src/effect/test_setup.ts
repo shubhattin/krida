@@ -1,7 +1,6 @@
 delete process.env.DB_MODE;
 process.env.PG_DATABASE_URL = 'postgresql://postgres:postgres@localhost:5432/postgres';
 process.env.OPENAI_API_KEY = 'sk_test_123';
-process.env.OPENROUTER_API_KEY = 'or_test_123';
 process.env.AWS_REGION = 'us-east-1';
 process.env.AWS_ACCESS_KEY_ID = 'test';
 process.env.AWS_SECRET_ACCESS_KEY = 'test';
