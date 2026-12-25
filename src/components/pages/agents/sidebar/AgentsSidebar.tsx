@@ -16,7 +16,6 @@ import { useTRPC } from '~/api/client';
 import type { AgentKind } from '~/agents/agent_kinds';
 import { GAME_APP_ICON_SRC } from '~/components/GameAppIcon';
 import { Button } from '~/components/ui/button';
-import { Drawer, DrawerContent, DrawerTitle, DrawerTrigger } from '~/components/ui/drawer';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -25,6 +24,7 @@ import {
   DropdownMenuTrigger
 } from '~/components/ui/dropdown-menu';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '~/components/ui/input-group';
+import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '~/components/ui/sheet';
 import { Skeleton } from '~/components/ui/skeleton';
 import { cn } from '~/lib/utils';
 import { DeleteChatDialog, RenameChatDialog } from './ChatActionsDialogs';
@@ -226,20 +226,26 @@ export function AgentsSidebar() {
   );
 }
 
-/** Opens the chat history in a drawer on small screens. */
+/**
+ * Opens the chat history in a sheet on small screens. A base-ui sheet (not the vaul drawer) so the
+ * row menus and the rename/delete dialogs nest inside it: vaul's modal layer made the portaled
+ * base-ui popups unclickable and dismissed itself on any tap in them.
+ */
 export function MobileHistoryButton() {
   const [open, setOpen] = useState(false);
   return (
-    <Drawer direction="left" open={open} onOpenChange={setOpen}>
-      <DrawerTrigger asChild>
-        <Button variant="ghost" size="icon-sm" aria-label="Chat history" className="md:hidden">
-          <PanelLeftIcon />
-        </Button>
-      </DrawerTrigger>
-      <DrawerContent className="pt-3">
-        <DrawerTitle className="px-4 pb-2 text-sm font-semibold">Chats</DrawerTitle>
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger
+        render={
+          <Button variant="ghost" size="icon-sm" aria-label="Chat history" className="md:hidden" />
+        }
+      >
+        <PanelLeftIcon />
+      </SheetTrigger>
+      <SheetContent side="left" className="gap-0 pt-3">
+        <SheetTitle className="px-4 pb-2 text-sm font-semibold">Chats</SheetTitle>
         <ChatHistory onNavigate={() => setOpen(false)} />
-      </DrawerContent>
-    </Drawer>
+      </SheetContent>
+    </Sheet>
   );
 }
