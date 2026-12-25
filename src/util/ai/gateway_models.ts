@@ -45,7 +45,16 @@ export function gatewayProviderOptions(
           : { reasoningEffort: effort }
       };
     case 'anthropic':
-      return { ...AUTO_CACHING, anthropic: { thinking: { type: 'adaptive' }, effort } };
+      return {
+        ...AUTO_CACHING,
+        anthropic: {
+          // Claude 5.5 omits the thinking text by default (still billed): ask for a summary.
+          thinking: options.summaries
+            ? { type: 'adaptive', display: 'summarized' }
+            : { type: 'adaptive' },
+          effort
+        }
+      };
     case 'google':
       return {
         ...AUTO_CACHING,

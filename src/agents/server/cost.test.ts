@@ -55,7 +55,8 @@ describe('extractStepCost', () => {
     expect(extractStepCost({ anthropic: {} }, 'anthropic/claude-sonnet-5.5', usage)).toBeCloseTo(
       1.48
     );
-    // A direct provider's own model ID (no `creator/` prefix) matches too.
+    // A direct provider's own model ID (no `creator/` prefix, dashes for dots) matches too.
+    expect(extractStepCost({ anthropic: {} }, 'claude-sonnet-5-5', usage)).toBeCloseTo(1.48);
     expect(extractStepCost({ openai: { responseId: 'x' } }, 'gpt-6-luna', usage)).toBeCloseTo(
       0.02 + 0.008 + 0.05
     );

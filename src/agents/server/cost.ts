@@ -22,7 +22,10 @@ const openrouter_cost_schema = z.object({
 /** List prices in USD per million tokens, for providers that report no cost of their own. */
 type TokenRates = { input: number; cacheRead: number; cacheWrite?: number; output: number };
 
-/** Keyed by gateway model ID; the part after `creator/` also matches direct-provider IDs. */
+/**
+ * Keyed by gateway model ID. Direct-provider IDs match too: no `creator/` prefix, and dashes for
+ * dots (`claude-sonnet-5-5` ↔ `anthropic/claude-sonnet-5.5`).
+ */
 export const MODEL_TOKEN_RATES = {
   [MODEL_GPT_6_LUNA]: { input: 0.1, cacheRead: 0.01, cacheWrite: 0.125, output: 0.5 },
   [MODEL_GEMINI_4_NEON]: { input: 3, cacheRead: 0.15, output: 15 },
@@ -30,10 +33,12 @@ export const MODEL_TOKEN_RATES = {
   [MODEL_CLAUDE_OPUS_5_5]: { input: 4, cacheRead: 0.2, cacheWrite: 5, output: 20 }
 } satisfies Record<string, TokenRates>;
 
-const ratesFor = (modelId: string): TokenRates | undefined =>
-  Object.entries(MODEL_TOKEN_RATES).find(
-    ([id]) => id === modelId || id.split('/')[1] === modelId
-  )?.[1];
+const normalizeModelId = (id: string) => id.slice(id.indexOf('/') + 1).replaceAll('.', '-');
+
+const ratesFor = (modelId: string): TokenRates | undefined => {
+  const wanted = normalizeModelId(modelId);
+  return Object.entries(MODEL_TOKEN_RATES).find(([id]) => normalizeModelId(id) === wanted)?.[1];
+};
 
 type StepUsage = Pick<LanguageModelUsage, 'inputTokens' | 'outputTokens'> & {
   inputTokenDetails?: Partial<LanguageModelUsage['inputTokenDetails']>;

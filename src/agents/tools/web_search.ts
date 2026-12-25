@@ -5,6 +5,9 @@ import { extractStepCost } from '~/agents/server/cost';
 import type { WebSearchInput, WebSearchOutput } from '~/agents/ui_message';
 import { gatewayProviderOptions } from '~/util/ai/gateway_models';
 
+/** Returned instead of an answer the model gave from memory, without searching. */
+const NOT_SEARCHED = 'No web search was performed or it failed; do not treat this as sourced.';
+
 /** Search call, then the summary; one spare step for a follow-up search. */
 const MAX_SEARCH_STEPS = 3;
 
@@ -29,15 +32,26 @@ export function createWebSearchTool(searchModel: LanguageModel, searchModelId: s
       const result = await generateText({
         model: searchModel,
         system:
-          'Search the web and report what you find: key facts, names and dates, concisely, in Markdown. Note disagreements between sources. Do not speculate beyond the sources.',
+          'Always call parallel_search first, then report what it found: key facts, names and dates, concisely, in Markdown. Note disagreements between sources. Do not answer from memory or speculate beyond the sources.',
         prompt: query,
         tools: {
-          parallel_search: gateway.tools.parallelSearch({ mode: 'agentic', maxResults: 6 })
+          parallel_search: gateway.tools.parallelSearch({ mode: 'fast', maxResults: 6 })
         },
         stopWhen: stepCountIs(MAX_SEARCH_STEPS),
         providerOptions: gatewayProviderOptions(searchModelId, { reasoning: 'low' }),
         abortSignal
       });
+
+      const cost = result.steps.reduce(
+        (sum, step) => sum + extractStepCost(step.providerMetadata, searchModelId, step.usage),
+        0
+      );
+      const searchResults = result.steps
+        .flatMap((step) => step.toolResults)
+        .filter((toolResult) => toolResult.toolName === 'parallel_search')
+        .map((toolResult) => parallel_search_output_schema.safeParse(toolResult.output))
+        .flatMap((parsed) => (parsed.success ? [parsed.data] : []));
+      if (searchResults.length === 0) return { summary: NOT_SEARCHED, sources: [], cost };
 
       const seen = new Set<string>();
       const sources: WebSearchOutput['sources'] = [];
@@ -50,16 +64,9 @@ export function createWebSearchTool(searchModel: LanguageModel, searchModelId: s
         if (source.sourceType === 'url') addSource(source.url, source.title);
       }
       // `parallel_search` reports its results as tool output, not as sources.
-      for (const toolResult of result.steps.flatMap((step) => step.toolResults)) {
-        const parsed = parallel_search_output_schema.safeParse(toolResult.output);
-        if (!parsed.success) continue;
-        for (const found of parsed.data.results) addSource(found.url, found.title);
+      for (const found of searchResults.flatMap((search) => search.results)) {
+        addSource(found.url, found.title);
       }
-
-      const cost = result.steps.reduce(
-        (sum, step) => sum + extractStepCost(step.providerMetadata, searchModelId, step.usage),
-        0
-      );
       return { summary: result.text, sources, cost };
     }
   });
