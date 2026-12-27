@@ -24,7 +24,7 @@ import type { AnveshiPuzzleData } from '~/util/anveshi/data';
 import type { BhramitaPuzzleData } from '~/util/bhramita/data';
 import type { DvayiPuzzleData } from '~/util/dvayi/data';
 import type { SurupaPuzzleData } from '~/util/surupa/data';
-import { type SimpleGameKind } from '~/util/games/kinds';
+import type { SimpleGameKind } from '~/util/games/kinds';
 
 type AnySimplePuzzleData =
   | DvayiPuzzleData

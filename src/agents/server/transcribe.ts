@@ -10,16 +10,12 @@ export const TRANSCRIBE_MODELS = [MODEL_GEMINI_TRANSCRIBE_1, MODEL_GEMINI_3_5_TR
 /** Uploads above this are refused (Vercel caps request bodies at 4.5 MB). */
 export const MAX_TRANSCRIBE_BYTES = 4 * 1024 * 1024;
 
-const transcribeWith = (
-  resolve: (modelId: string) => TranscriptionModel,
-  model: string,
-  audio: Uint8Array
-) =>
+const transcribeWith = (model: TranscriptionModel, modelId: string, audio: Uint8Array) =>
   Effect.tryPromise({
     try: async () => {
       try {
         const result = await experimental_transcribe({
-          model: resolve(model),
+          model,
           audio,
           abortSignal: AbortSignal.timeout(60_000)
         });
@@ -32,17 +28,21 @@ const transcribeWith = (
     },
     catch: (cause) =>
       AiProviderError.make({ operation: 'transcribeAudio', provider: 'gateway', cause })
-  }).pipe(Effect.annotateLogs({ category: 'ai', operation: 'transcribeAudio', model }));
+  }).pipe(Effect.annotateLogs({ category: 'ai', operation: 'transcribeAudio', model: modelId }));
 
 /** Speech → text for the agent chat's voice input (a WAV recorded in the browser). */
 export const transcribeAudio = Effect.fn('agents.transcribe_audio')(function* (audio: Blob) {
   const ai = yield* AiProvider;
   const bytes = new Uint8Array(yield* Effect.promise(() => audio.arrayBuffer()));
   const [primary, fallback] = TRANSCRIBE_MODELS;
-  const text = yield* transcribeWith(ai.transcriptionModel, primary, bytes).pipe(
+  const transcribe = (modelId: string) =>
+    Effect.flatMap(ai.transcriptionModel(modelId), (model) =>
+      transcribeWith(model, modelId, bytes)
+    );
+  const text = yield* transcribe(primary).pipe(
     Effect.catch((error) =>
       Effect.logWarning('Primary transcription model failed, falling back', error).pipe(
-        Effect.andThen(transcribeWith(ai.transcriptionModel, fallback, bytes))
+        Effect.andThen(transcribe(fallback))
       )
     )
   );

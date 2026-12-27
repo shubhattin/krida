@@ -183,7 +183,7 @@ export function toAiBatchJsonl(inputs: AiBatchInput[]): string {
 }
 
 export const createAiBatch = Effect.fn('createAiBatch')(function* (inputs: AiBatchInput[]) {
-  const { client: openai } = yield* OpenAiBatchClient;
+  const openai = yield* (yield* OpenAiBatchClient).client;
 
   const { parsed, endpoint } = yield* tryBatchSync('validate_inputs', () => {
     const parsedInputs = ai_batch_inputs_schema.parse(inputs);
@@ -430,7 +430,7 @@ export const getAiBatchResult = Effect.fn('getAiBatchResult')(function* (
   batch_id: string,
   options?: GetAiBatchResultOptions
 ) {
-  const { client: openai } = yield* OpenAiBatchClient;
+  const openai = yield* (yield* OpenAiBatchClient).client;
 
   const batch = yield* tryBatch('retrieve_batch', batch_id, () =>
     openai.batches.retrieve(batch_id)

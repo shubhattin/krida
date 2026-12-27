@@ -17,7 +17,7 @@ import {
 } from '~/components/ui/select';
 import { Popover, PopoverContent, PopoverTrigger } from '~/components/ui/popover';
 import { Eye, Pencil, RefreshCw } from 'lucide-react';
-import { MarkdownView } from '~/components/ui/markdown-view';
+import { LazyMarkdownView, usePreloadMarkdownView } from '~/components/LazyMarkdownView';
 import type { ImagePromptSubject } from '~/util/system_prompt_storage';
 
 export type { ImagePromptSubject };
@@ -44,6 +44,7 @@ export function SystemPromptPicker({
   onChange,
   disabled = false
 }: SystemPromptPickerProps) {
+  usePreloadMarkdownView();
   const trpc = useTRPC();
   const [view_open, setViewOpen] = useState(false);
 
@@ -130,9 +131,9 @@ export function SystemPromptPicker({
                   </Button>
                 </div>
               ) : selected_template_id == null ? (
-                <MarkdownView>{default_prompt}</MarkdownView>
+                <LazyMarkdownView>{default_prompt}</LazyMarkdownView>
               ) : selected_template?.content.trim() ? (
-                <MarkdownView>{selected_template.content}</MarkdownView>
+                <LazyMarkdownView>{selected_template.content}</LazyMarkdownView>
               ) : (
                 <p className="text-xs text-muted-foreground">
                   This template is empty — edit it on the System Prompts page.

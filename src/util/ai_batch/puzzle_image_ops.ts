@@ -188,7 +188,7 @@ const deleteOpenAiFiles = Effect.fn('batch_ai.deleteOpenAiFiles')(function* (
   const unique_ids = [...new Set(file_ids.filter((id): id is string => !!id))];
   if (unique_ids.length === 0) return;
 
-  const { client } = yield* OpenAiBatchClient;
+  const client = yield* (yield* OpenAiBatchClient).client;
   yield* Effect.forEach(
     unique_ids,
     (file_id) =>
@@ -462,7 +462,7 @@ export const trigger_batch_puzzle_image_gen = Effect.fn('batch_ai.trigger_batch_
     }).pipe(
       Effect.catch((err) =>
         Effect.gen(function* () {
-          const { client } = yield* OpenAiBatchClient;
+          const client = yield* (yield* OpenAiBatchClient).client;
           yield* Effect.tryPromise({
             try: () => client.batches.cancel(batch_id),
             catch: (cause) =>

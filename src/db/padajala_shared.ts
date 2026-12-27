@@ -1,10 +1,6 @@
 import { catalog_list_filter_fields } from '~/util/catalog/tags';
 import { z } from 'zod';
-import {
-  PadajalaPuzzleWordSchema,
-  CrossordPuzzleGridCellSchema,
-  CrossordPuzzleSchemaZod
-} from '~/db/schema_zod';
+import { CrossordPuzzleGridCellSchema, PadajalaPuzzleWordSchema } from '~/util/padajala/data';
 import { PADAJALA_DEFAULT_DIM, PADAJALA_MAX_DIM, PADAJALA_MIN_DIM } from '~/util/padajala/grid';
 import { attachment_schema } from '~/db/db_shared_vals';
 import { padajala_slug_schema } from '~/util/puzzle/slug';
@@ -106,14 +102,3 @@ export const padajala_list_input_schema = z.object({
 
 export type PadajalaAddInput = z.infer<typeof padajala_add_input_schema>;
 export type PadajalaUpdateInput = z.infer<typeof padajala_update_input_schema>;
-
-/** Public card summary — minimize serialized fields */
-export const padajala_public_card_schema = CrossordPuzzleSchemaZod.pick({
-  id: true,
-  grid_dimensions: true
-}).extend({
-  title: z.string(),
-  description: z.string(),
-  listed: z.boolean(),
-  created_at: z.coerce.date()
-});

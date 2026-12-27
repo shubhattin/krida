@@ -1,7 +1,7 @@
 'use client';
 
 import type { AdminPuzzleRow } from '~/components/pages/catalog/puzzle_table/puzzle_table_columns';
-import { type DataTableColumnDef } from '~/components/ui/data-table';
+import type { DataTableColumnDef } from '~/components/ui/data-table';
 
 export type PadajalaListItem = AdminPuzzleRow & {
   grid_dimensions: number[];

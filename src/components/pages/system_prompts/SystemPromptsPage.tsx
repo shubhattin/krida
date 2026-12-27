@@ -37,8 +37,11 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '~/components/ui/tabs';
 import { Copy, Lock, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { MarkdownView } from '~/components/ui/markdown-view';
-import { PromptMarkdownEditor } from './PromptMarkdownEditor';
+import { LazyMarkdownView, usePreloadMarkdownView } from '~/components/LazyMarkdownView';
+import {
+  LazyPromptMarkdownEditor,
+  usePreloadPromptMarkdownEditor
+} from './LazyPromptMarkdownEditor';
 import type { ImagePromptSubject } from './SystemPromptPicker';
 
 const SUBJECT_TABS: Array<{ value: ImagePromptSubject | 'all'; label: string }> = [
@@ -61,6 +64,8 @@ const char_hint = (content: string) =>
   content.trim() ? `${content.trim().length} chars` : 'empty';
 
 export function SystemPromptsPage() {
+  usePreloadMarkdownView();
+  usePreloadPromptMarkdownEditor();
   const trpc = useTRPC();
   const queryClient = useQueryClient();
 
@@ -249,7 +254,7 @@ export function SystemPromptsPage() {
                     </Button>
                   </div>
                   <div className="max-h-80 overflow-y-auto rounded-lg border bg-muted/20 p-4 text-sm leading-relaxed">
-                    <MarkdownView>{DEFAULT_PROMPTS[subject]}</MarkdownView>
+                    <LazyMarkdownView>{DEFAULT_PROMPTS[subject]}</LazyMarkdownView>
                   </div>
                 </div>
               </AccordionContent>
@@ -300,7 +305,7 @@ export function SystemPromptsPage() {
                               <TabsTrigger value="view">Preview</TabsTrigger>
                             </TabsList>
                             <TabsContent value="edit">
-                              <PromptMarkdownEditor
+                              <LazyPromptMarkdownEditor
                                 value={edit_content}
                                 onChange={setEditContent}
                                 placeholder="System prompt markdown…"
@@ -309,7 +314,7 @@ export function SystemPromptsPage() {
                             <TabsContent value="view">
                               <div className="max-h-80 overflow-y-auto rounded-lg border bg-muted/20 p-4 text-sm leading-relaxed">
                                 {edit_content.trim() ? (
-                                  <MarkdownView>{edit_content}</MarkdownView>
+                                  <LazyMarkdownView>{edit_content}</LazyMarkdownView>
                                 ) : (
                                   <p className="text-muted-foreground">Nothing to preview.</p>
                                 )}
@@ -369,7 +374,7 @@ export function SystemPromptsPage() {
                           </div>
                           <div className="max-h-80 overflow-y-auto rounded-lg border bg-muted/20 p-4 text-sm leading-relaxed">
                             {template.content.trim() ? (
-                              <MarkdownView>{template.content}</MarkdownView>
+                              <LazyMarkdownView>{template.content}</LazyMarkdownView>
                             ) : (
                               <p className="text-muted-foreground">
                                 Empty template — click Edit to write the prompt.

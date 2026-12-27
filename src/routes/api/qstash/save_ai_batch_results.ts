@@ -1,6 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { Effect } from 'effect';
-import { poll_batch_puzzle_image_gen } from '~/util/ai_batch/puzzle_image_ops';
 import { BATCH_POLLING_INTERVAL_S, MAX_BATCH_POLL_ATTEMPTS } from '~/util/types/ai_batch_metadata';
 import { aiBatchResultsPayloadSchema, decodeQstashPayload, QStashPublisher } from '~/effect/qstash';
 import { runQstashEffect } from '~/effect/run';
@@ -14,6 +13,7 @@ export const Route = createFileRoute('/api/qstash/save_ai_batch_results')({
         const verified = await verifyQstashRequest(request, '/save_ai_batch_results');
         if (!verified.ok) return verified.response;
         const body = verified.body;
+        const { poll_batch_puzzle_image_gen } = await import('~/util/ai_batch/puzzle_image_ops');
 
         return runQstashEffect(
           Effect.gen(function* () {

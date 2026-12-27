@@ -1,11 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
-
-import { appRouter } from '~/api/trpc_router';
-import { createContext } from '~/api/context';
 import { isSameOriginRequest } from '~/lib/same_origin';
 
-function trpcHandler(request: Request) {
+// Every router loads on the first API call, so a cold page render does not wait for them.
+async function trpcHandler(request: Request) {
+  const [{ fetchRequestHandler }, { appRouter }, { createContext }] = await Promise.all([
+    import('@trpc/server/adapters/fetch'),
+    import('~/api/trpc_router'),
+    import('~/api/context')
+  ]);
   return fetchRequestHandler({
     endpoint: '/api/trpc',
     req: request,

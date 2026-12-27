@@ -1,4 +1,3 @@
-import { Receiver } from '@upstash/qstash';
 import { qstashTargetUrl, type QstashPath } from '~/effect/qstash';
 
 type VerifyOk = { ok: true; body: unknown };
@@ -17,6 +16,7 @@ export async function verifyQstashRequest(
   try {
     const siteUrl = process.env.VITE_SITE_URL;
     if (!siteUrl) throw new Error('VITE_SITE_URL is not set');
+    const { Receiver } = await import('@upstash/qstash');
     const receiver = new Receiver({
       currentSigningKey: process.env.QSTASH_CURRENT_SIGNING_KEY!,
       nextSigningKey: process.env.QSTASH_NEXT_SIGNING_KEY!
