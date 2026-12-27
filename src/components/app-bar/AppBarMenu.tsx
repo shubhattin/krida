@@ -25,7 +25,7 @@ import { Separator } from '@/components/ui/separator';
 import { cn } from '~/lib/utils';
 import { is_ios_atom, pwa_state_atom } from '../PWA/pwa_state';
 import { useAtom } from 'jotai';
-import { PWAInstallButton } from '../PWA/PWAInit';
+import { PWAInstallButton } from '../PWA/PWAInstallButton';
 import { BsVectorPen } from 'react-icons/bs';
 import { useSession } from '~/lib/auth-client';
 import { startGoogleSignIn } from '~/lib/google_sign_in';

@@ -3,11 +3,11 @@ import type { PostHog } from 'posthog-node';
 import { getServerUserSession$ } from '~/lib/get_auth_from_cookie';
 import {
   buildExceptionCapture,
-  isPostHogEnabled,
   isSkippableThrown,
   markReported,
   wasReported
 } from '~/lib/posthog-error';
+import { isPostHogEnabled } from '~/lib/posthog-env';
 import { currentRequest, currentRequestUserId, setRequestUserId } from '~/lib/request-context';
 
 let client: PostHog | null | undefined;

@@ -1,5 +1,4 @@
 import { createFileRoute } from '@tanstack/react-router';
-import { MAX_TRANSCRIBE_BYTES, transcribeAudio } from '~/agents/server/transcribe';
 import { runRouteEffect } from '~/effect/run';
 import { getServerUserSession$ } from '~/lib/get_auth_from_cookie';
 import { isSameOriginRequest } from '~/lib/same_origin';
@@ -12,6 +11,7 @@ async function handleTranscribe(request: Request): Promise<Response> {
   const session = await getServerUserSession$();
   if (session?.user?.role !== 'admin') return new Response('Forbidden', { status: 403 });
 
+  const { MAX_TRANSCRIBE_BYTES, transcribeAudio } = await import('~/agents/server/transcribe');
   const length = Number(request.headers.get('content-length') ?? 0);
   if (length > MAX_TRANSCRIBE_BYTES) {
     return Response.json({ error: 'Recording is too long' }, { status: 413 });

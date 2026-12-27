@@ -24,18 +24,6 @@ const EXPECTED_TRPC_CODES = new Set<TRPCError['code']>([
 
 const reported = Symbol.for('padavali.posthog.reported');
 
-export type PostHogEnv = {
-  readonly PROD: boolean;
-  readonly DEV?: boolean;
-  readonly VITE_POSTHOG_KEY?: string;
-  readonly VITE_POSTHOG_URL?: string;
-};
-
-/** Production build with the existing project key and api host. */
-export function isPostHogEnabled(env: PostHogEnv): boolean {
-  return Boolean(env.PROD && env.VITE_POSTHOG_KEY && env.VITE_POSTHOG_URL);
-}
-
 export function clipText(text: string, limit = CAUSE_TEXT_LIMIT): string {
   if (text.length <= limit) return text;
   return `${text.slice(0, limit)}…`;

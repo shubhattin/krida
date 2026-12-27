@@ -7,12 +7,12 @@ import {
   buildExceptionCapture,
   clipText,
   exceptionFromCause,
-  isPostHogEnabled,
   isSkippableThrown,
   markReported,
   shouldReportCause,
   wasReported
 } from '~/lib/posthog-error';
+import { isPostHogEnabled } from '~/lib/posthog-env';
 import { posthogBrowserOptions } from '~/components/tags/PosthogInit';
 
 describe('isPostHogEnabled', () => {

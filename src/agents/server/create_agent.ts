@@ -24,7 +24,7 @@ export const resolveAgentModel = Effect.fn('agents.resolve_model')(function* (
   modelId: AgentModelId
 ) {
   const ai = yield* AiProvider;
-  return ai.gatewayModel(AGENT_MODELS[modelId].providerModelId);
+  return yield* ai.gatewayModel(AGENT_MODELS[modelId].providerModelId);
 });
 
 export const createAgent = Effect.fn('agents.create_agent')(function* (chat: {

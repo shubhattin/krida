@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { createHighlighterCore, type GrammarState, type HighlighterCore } from 'shiki/core';
-import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
+import type { GrammarState } from 'shiki/core';
+import { lazyPromise } from '~/lib/lazy_promise';
 
 // Add the languages you need. Each one loads the first time it is used.
 const languages = {
@@ -31,19 +31,23 @@ const aliases = new Map<string, keyof typeof languages>([
   ['zsh', 'bash']
 ]);
 
-let highlighter: Promise<HighlighterCore> | undefined;
+// Shiki itself also waits for the first code block, so pages that may show code stay light.
+const getHighlighter = lazyPromise(async () => {
+  const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] = await Promise.all([
+    import('shiki/core'),
+    import('shiki/engine/javascript')
+  ]);
 
-function getHighlighter() {
-  highlighter ??= createHighlighterCore({
+  return createHighlighterCore({
     themes: [import('shiki/themes/github-light.mjs'), import('shiki/themes/github-dark.mjs')],
     langs: [],
     engine: createJavaScriptRegexEngine({ forgiving: true })
   });
+});
 
-  return highlighter;
-}
+export const HIGHLIGHTED_LANGUAGES = [...Object.keys(languages), ...aliases.keys()];
 
-function getLanguage(language: string) {
+export function getLanguage(language: string) {
   const name = language.toLowerCase();
 
   if (name === 'ansi') {
@@ -58,6 +62,17 @@ function getLanguage(language: string) {
   return aliases.get(name) ?? null;
 }
 
+// Shiki with the given language loaded.
+export async function loadShiki(lang: NonNullable<ReturnType<typeof getLanguage>>) {
+  const shiki = await getHighlighter();
+
+  if (lang !== 'ansi' && !shiki.getLoadedLanguages().includes(lang)) {
+    await shiki.loadLanguage(languages[lang]);
+  }
+
+  return shiki;
+}
+
 // Loads a language and returns a highlighter for it, or null for a language
 // that is not listed.
 export async function loadHighlighter(language: string) {
@@ -67,11 +82,7 @@ export async function loadHighlighter(language: string) {
     return null;
   }
 
-  const shiki = await getHighlighter();
-
-  if (lang !== 'ansi' && !shiki.getLoadedLanguages().includes(lang)) {
-    await shiki.loadLanguage(languages[lang]);
-  }
+  const shiki = await loadShiki(lang);
 
   return {
     // Returns one React node per line, and the grammar state after the last

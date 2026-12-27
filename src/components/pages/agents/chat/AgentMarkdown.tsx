@@ -1,8 +1,8 @@
-import { code } from '@streamdown/code';
 import { Streamdown } from 'streamdown';
+import { code_plugin } from '~/lib/streamdown_code';
 import { cn } from '~/lib/utils';
 
-const plugins = { code };
+const plugins = { code: code_plugin };
 
 /**
  * Agent replies. Streamdown repairs half-streamed markdown (unclosed bold, tables, fences) and

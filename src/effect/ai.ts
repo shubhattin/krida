@@ -1,15 +1,9 @@
 import { Context, Effect, Layer, Redacted, Schedule } from 'effect';
-import OpenAI from 'openai';
-import { createOpenAI, type OpenAIImageModelGenerationOptions } from '@ai-sdk/openai';
-import { createGateway, gateway as defaultGateway } from '@ai-sdk/gateway';
-import {
-  generateImage,
-  generateText,
-  Output,
-  type LanguageModel,
-  type TranscriptionModel
-} from 'ai';
+import type OpenAI from 'openai';
+import type { OpenAIImageModelGenerationOptions } from '@ai-sdk/openai';
+import type { LanguageModel, TranscriptionModel } from 'ai';
 import type { ZodType } from 'zod';
+import { lazyPromise } from '~/lib/lazy_promise';
 import { AppConfig } from './config';
 import { AiProviderError } from './errors';
 import { gatewayProviderOptions, type ReasoningEffort } from '~/util/ai/gateway_models';
@@ -33,15 +27,17 @@ export const aiInvalidOutputRetryPolicy = Schedule.recurs(1);
  */
 const TEXT_GENERATION_TIMEOUT_MS = 4 * 60 * 1000;
 
+/**
+ * The AI SDKs are the heaviest server dependencies and no page needs them, so everything below loads
+ * them on first use instead of on every cold start.
+ */
 export class AiProvider extends Context.Service<
   AiProvider,
   {
     /** A Vercel AI Gateway language model (`creator/model`, see `~/util/ai/gateway_models`). */
-    readonly gatewayModel: (modelId: string) => LanguageModel;
+    readonly gatewayModel: (modelId: string) => Effect.Effect<LanguageModel>;
     /** A Vercel AI Gateway speech-to-text model. */
-    readonly transcriptionModel: (modelId: string) => TranscriptionModel;
-    /** Direct OpenAI (Responses API) model, outside the gateway. */
-    readonly openaiModel: (modelId: string) => LanguageModel;
+    readonly transcriptionModel: (modelId: string) => Effect.Effect<TranscriptionModel>;
     readonly generateObject: <T>(input: {
       operation: string;
       /** `gateway`: a Vercel AI Gateway model ID; `openai`: a direct OpenAI model name. */
@@ -59,26 +55,30 @@ export class AiProvider extends Context.Service<
       size: `${number}x${number}`;
       quality?: 'low' | 'medium' | 'high';
     }) => Effect.Effect<string, AiProviderError>;
-    readonly openaiSdk: OpenAI;
   }
 >()('AiProvider') {
   static readonly Live = Layer.effect(AiProvider)(
     Effect.gen(function* () {
       const config = yield* AppConfig;
       const openaiKey = Redacted.value(config.openaiApiKey);
-      const openaiSdk = new OpenAI({ apiKey: openaiKey });
-      const openai = createOpenAI({ apiKey: openaiKey });
+      const loadOpenai = lazyPromise(async () => {
+        const { createOpenAI } = await import('@ai-sdk/openai');
+        return createOpenAI({ apiKey: openaiKey });
+      });
       // An explicit key for local / non-Vercel runs; otherwise the default provider, which reads
       // AI_GATEWAY_API_KEY or, on Vercel, the deployment's OIDC token.
-      const gateway = config.aiGatewayApiKey
-        ? createGateway({ apiKey: Redacted.value(config.aiGatewayApiKey) })
-        : defaultGateway;
+      const loadGateway = lazyPromise(async () => {
+        const { createGateway, gateway } = await import('@ai-sdk/gateway');
+        return config.aiGatewayApiKey
+          ? createGateway({ apiKey: Redacted.value(config.aiGatewayApiKey) })
+          : gateway;
+      });
 
       return {
-        gatewayModel: (modelId: string) => gateway(modelId),
-        transcriptionModel: (modelId: string) => gateway.transcriptionModel(modelId),
-        openaiModel: (modelId: string) => openai(modelId),
-        openaiSdk,
+        gatewayModel: (modelId: string) =>
+          Effect.promise(async () => (await loadGateway())(modelId)),
+        transcriptionModel: (modelId: string) =>
+          Effect.promise(async () => (await loadGateway()).transcriptionModel(modelId)),
         generateObject: <T>(input: {
           operation: string;
           provider: 'gateway' | 'openai';
@@ -89,8 +89,10 @@ export class AiProvider extends Context.Service<
           reasoningEffort?: ReasoningEffort;
         }) =>
           tryAi(input.operation, input.provider, async () => {
+            const { generateText, Output } = await import('ai');
+            const provider = await (input.provider === 'gateway' ? loadGateway() : loadOpenai());
             const response = await generateText({
-              model: input.provider === 'gateway' ? gateway(input.modelId) : openai(input.modelId),
+              model: provider(input.modelId),
               system: input.system,
               prompt: input.prompt,
               output: Output.object({ schema: input.schema }),
@@ -111,6 +113,7 @@ export class AiProvider extends Context.Service<
 
         generateImageBase64: (input) =>
           tryAi('generateImage', 'openai', async () => {
+            const [{ generateImage }, openai] = await Promise.all([import('ai'), loadOpenai()]);
             const generated = await generateImage({
               model: openai.image(input.modelId),
               prompt: input.prompt,
@@ -131,14 +134,17 @@ export class AiProvider extends Context.Service<
 export class OpenAiBatchClient extends Context.Service<
   OpenAiBatchClient,
   {
-    readonly client: OpenAI;
+    readonly client: Effect.Effect<OpenAI>;
   }
 >()('OpenAiBatchClient') {
   static readonly Live = Layer.effect(OpenAiBatchClient)(
     Effect.gen(function* () {
       const config = yield* AppConfig;
-      const client = new OpenAI({ apiKey: Redacted.value(config.openaiApiKey) });
-      return { client };
+      const loadClient = lazyPromise(async () => {
+        const { default: OpenAI } = await import('openai');
+        return new OpenAI({ apiKey: Redacted.value(config.openaiApiKey) });
+      });
+      return { client: Effect.promise(loadClient) };
     })
   );
 }

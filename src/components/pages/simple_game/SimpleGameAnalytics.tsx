@@ -1,11 +1,10 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import pretty_ms from 'pretty-ms';
 import { CheckCircle2Icon, ClockIcon, CrosshairIcon, PlayIcon, TrendingUpIcon } from 'lucide-react';
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { useTRPC } from '~/api/client';
 import { client } from '~/api/client';
 import {
@@ -21,7 +20,6 @@ import {
 import { TopPlayedLeader } from '~/components/analytics/TopPlayedLeader';
 import { UserSelector, type SelectedUser } from '~/components/analytics/UserSelector';
 import { Card } from '~/components/ui/card';
-import { ChartContainer, ChartTooltip, ChartTooltipContent } from '~/components/ui/chart';
 import { Label } from '~/components/ui/label';
 import {
   Select,
@@ -32,11 +30,14 @@ import {
 } from '~/components/ui/select';
 import { Skeleton } from '~/components/ui/skeleton';
 import { SIMPLE_GAME_META, type SimpleGameKind } from '~/util/games/kinds';
+import type { DailyPoint } from './SimpleGameDailyAreaChart';
+
+/** Recharts is large, and every simple-game editor carries this tab: load it with the chart. */
+const SimpleGameDailyAreaChart = lazy(() => import('./SimpleGameDailyAreaChart'));
 
 type AnalyticsGame = 'padavali' | 'padajala' | SimpleGameKind;
 type DatedRow = { created_at: Date | string };
 type StatRow = DatedRow & { time_taken: number; accuracy: number };
-type DailyPoint = { date: string; started: number; completed: number; label: string };
 
 const EMPTY_SESSIONS: DatedRow[] = [];
 const EMPTY_STATS: StatRow[] = [];
@@ -120,34 +121,9 @@ function SimpleGameDailyChart({ isLoading, daily }: { isLoading: boolean; daily:
     );
   }
   return (
-    <ChartContainer
-      className="h-64 w-full"
-      config={{
-        started: { label: 'Started', color: 'hsl(var(--chart-1))' },
-        completed: { label: 'Completed', color: 'hsl(var(--chart-2))' }
-      }}
-    >
-      <AreaChart data={daily}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="label" tickLine={false} axisLine={false} />
-        <YAxis tickLine={false} axisLine={false} allowDecimals={false} />
-        <ChartTooltip content={<ChartTooltipContent />} />
-        <Area
-          type="monotone"
-          dataKey="started"
-          stroke="var(--color-started)"
-          fill="var(--color-started)"
-          fillOpacity={0.18}
-        />
-        <Area
-          type="monotone"
-          dataKey="completed"
-          stroke="var(--color-completed)"
-          fill="var(--color-completed)"
-          fillOpacity={0.28}
-        />
-      </AreaChart>
-    </ChartContainer>
+    <Suspense fallback={<Skeleton className="h-64 w-full" />}>
+      <SimpleGameDailyAreaChart daily={daily} />
+    </Suspense>
   );
 }
 

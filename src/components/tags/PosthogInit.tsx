@@ -1,9 +1,9 @@
 'use client';
 
-import { type PostHog } from 'posthog-js';
+import type { PostHog } from 'posthog-js';
 import { useEffect, useRef } from 'react';
 import { useSession } from '~/lib/auth-client';
-import { isPostHogEnabled } from '~/lib/posthog-error';
+import { isPostHogEnabled } from '~/lib/posthog-env';
 
 export function posthogBrowserOptions(hostname: string) {
   return {

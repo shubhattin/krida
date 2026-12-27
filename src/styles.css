@@ -5,7 +5,6 @@
 
 /* Streamdown (chat markdown) ships Tailwind classes in its dist files. */
 @source '../node_modules/streamdown/dist/*.js';
-@source '../node_modules/@streamdown/code/dist/*.js';
 
 @custom-variant dark (&:is(.dark *));
 

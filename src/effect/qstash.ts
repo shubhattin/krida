@@ -1,5 +1,5 @@
 import { Context, Effect, Layer, Redacted, Schema } from 'effect';
-import { Client } from '@upstash/qstash';
+import { lazyPromise } from '~/lib/lazy_promise';
 import { AppConfig } from './config';
 import { QueueError, ValidationError } from './errors';
 
@@ -60,7 +60,10 @@ export class QStashPublisher extends Context.Service<
   static readonly Live = Layer.effect(QStashPublisher)(
     Effect.gen(function* () {
       const config = yield* AppConfig;
-      const client = new Client({ token: Redacted.value(config.qstashToken) });
+      const loadClient = lazyPromise(async () => {
+        const { Client } = await import('@upstash/qstash');
+        return new Client({ token: Redacted.value(config.qstashToken) });
+      });
       const enabled = config.isQstashEnabled;
 
       const publish = <A>(
@@ -71,6 +74,7 @@ export class QStashPublisher extends Context.Service<
       ): Effect.Effect<void, QueueError> => {
         if (!enabled) return Effect.void;
         return tryQueue(operation, async () => {
+          const client = await loadClient();
           await client.publishJSON({
             url: qstashTargetUrl(config.siteUrl, path),
             delay: delay_s,

@@ -13,11 +13,11 @@ import {
 import { Spinner } from '~/components/ui/spinner';
 import { cn } from '~/lib/utils';
 import { GAME_KINDS, type GameKind } from '~/util/catalog/tags';
-import {
-  type MentionableCollection,
-  type MentionablePuzzle,
-  type MentionGameFilter,
-  type MentionTab
+import type {
+  MentionableCollection,
+  MentionablePuzzle,
+  MentionGameFilter,
+  MentionTab
 } from './mention_search';
 
 const GAME_FILTER_ITEMS = [

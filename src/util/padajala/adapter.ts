@@ -1,9 +1,9 @@
 import type { CrossordPuzzle, CrossordPuzzleGridCell, PadajalaPuzzleWord } from '~/db/schema_zod';
-import {
-  type PadajalaCell,
-  type PadajalaDirection,
-  type PadajalaEntry,
-  type PadajalaGamePuzzle
+import type {
+  PadajalaCell,
+  PadajalaDirection,
+  PadajalaEntry,
+  PadajalaGamePuzzle
 } from './game_model';
 import { cellHasLetter } from './grid';
 import { padajalaActiveWords } from '~/util/puzzle/word_list';

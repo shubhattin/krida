@@ -6,7 +6,7 @@ import { RedisClient, type RedisJsonValue } from '~/effect/redis';
 import { BackgroundWork } from '~/effect/background';
 import { Database } from '~/effect/database';
 import { AiProvider } from '~/effect/ai';
-import { type CacheError, type ConflictError } from '~/effect/errors';
+import type { CacheError, ConflictError } from '~/effect/errors';
 import { createAiContentCache, type StoredAiContent } from './ai_content_cache';
 
 type Inputs = { words: string[] };
