@@ -1,5 +1,5 @@
 import { Effect, Layer } from 'effect';
-import type OpenAI from 'openai';
+import OpenAI from 'openai';
 import { describe, expect, it } from 'vitest';
 import { OpenAiBatchClient } from '~/effect/ai';
 import { IMAGE_CONFIG, OPENAI_MODELS } from '~/util/ai/image_gen';
@@ -17,29 +17,34 @@ const image_request: AiBatchInput = {
   size: IMAGE_CONFIG.IMAGE_GEN_DIMS
 };
 
-/** In-memory OpenAI: keeps the uploaded input file and serves `output_jsonl` as the output file. */
+/**
+ * The real OpenAI client over a fake `fetch`, so nothing leaves the process. Keeps the uploaded
+ * input file and serves `output_jsonl` as the output file.
+ */
 const fakeOpenAi = (output_jsonl = '') => {
   const uploads: string[] = [];
-  const client = {
-    files: {
-      create: async ({ file }: { file: File }) => {
-        uploads.push(await file.text());
-        return { id: 'file-in' };
-      },
-      content: async () => new Response(output_jsonl)
-    },
-    batches: {
-      create: async () => ({ id: 'batch-1' }),
-      retrieve: async () => ({
-        id: 'batch-1',
-        status: 'completed',
-        input_file_id: 'file-in',
-        output_file_id: 'file-out'
-      })
-    }
+  const batch = {
+    id: 'batch-1',
+    status: 'completed',
+    input_file_id: 'file-in',
+    output_file_id: 'file-out'
   };
-  // SAFETY: the batch helpers only call the four methods faked above.
-  const openai = client as unknown as OpenAI;
+  const openai = new OpenAI({
+    apiKey: 'test',
+    maxRetries: 0,
+    fetch: async (url, init) => {
+      const request = new Request(url, init);
+      const { pathname } = new URL(request.url);
+      if (pathname === '/v1/files') {
+        const file = (await request.formData()).get('file');
+        if (file instanceof File) uploads.push(await file.text());
+        return Response.json({ id: 'file-in' });
+      }
+      if (pathname === '/v1/files/file-out/content') return new Response(output_jsonl);
+      if (pathname.startsWith('/v1/batches')) return Response.json(batch);
+      return new Response(null, { status: 404 });
+    }
+  });
   return {
     uploads,
     layer: Layer.succeed(OpenAiBatchClient, { client: Effect.succeed(openai) })
