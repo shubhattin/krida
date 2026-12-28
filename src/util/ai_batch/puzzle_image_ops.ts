@@ -425,7 +425,7 @@ export const trigger_batch_puzzle_image_gen = Effect.fn('batch_ai.trigger_batch_
         custom_id: getPuzzleImageBatchCustomId(puzzle.id, game),
         prompt: image_prompts[index],
         model: OPENAI_MODELS.image_generation,
-        quality: 'medium',
+        quality: IMAGE_CONFIG.IMAGE_GEN_QUALITY,
         size: IMAGE_CONFIG.IMAGE_GEN_DIMS
       });
     }
