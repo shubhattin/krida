@@ -267,7 +267,7 @@ export const ai_batch_image_body_schema = z
     created: z.number(),
     background: z.string().optional(),
     output_format: z.enum(['png', 'jpeg', 'webp']).optional(),
-    quality: ai_batch_image_quality_schema.optional(),
+    quality: z.string().optional(),
     size: z.string().optional(),
     data: z.array(
       // Not strict: OpenAI may add fields (e.g. `encrypted_edit_state`), and one rejected line
