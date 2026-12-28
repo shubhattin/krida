@@ -21,7 +21,9 @@ export const IMAGE_CONFIG = {
   HEIGHT: 512,
   WIDTH: 768,
   ASPECT_RATIO: '3:2',
-  IMAGE_GEN_DIMS: '1536x1024'
+  IMAGE_GEN_DIMS: '1536x1024',
+  /** OpenAI rendering quality, for single and batch generation. */
+  IMAGE_GEN_QUALITY: 'medium'
 } as const;
 
 /** Vercel AI Gateway model IDs per task (see `~/util/ai/gateway_models`). */
@@ -181,7 +183,7 @@ const generatePuzzleCardImage = Effect.fn('generatePuzzleCardImage')(function* (
     prompt: image_prompt,
     modelId: OPENAI_MODELS.image_generation,
     size: IMAGE_CONFIG.IMAGE_GEN_DIMS,
-    quality: 'medium'
+    quality: IMAGE_CONFIG.IMAGE_GEN_QUALITY
   });
 });
 
