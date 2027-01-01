@@ -1,62 +1,60 @@
-# Krida (क्रीडा) — Sanskrit Games
+<div align="center">
 
-**Play, learn, grow.** An open-source hub of interactive Sanskrit games for learning Sanskrit through play, built by [The Sanskrit Channel](https://www.youtube.com/@TheSanskritChannel).
+<img src="public/img/icon_128_no_pad.png" width="56" height="56" alt="Krida" />
 
-Krida hosts multiple Sanskrit games under one roof — pick a game, pick a puzzle, and play in the script you are most comfortable reading.
+# Krida (क्रीडा)
 
-## 🎮 Games
+Play, learn, grow — an open-source hub of interactive Sanskrit word games playable in 16 Indian and ancient scripts, by [The Sanskrit Channel](https://www.youtube.com/@TheSanskritChannel).
 
-### पदावली (Padāvalī) — Sanskrit Word Search
+<p>
+  <a href="https://krida.thesanskritchannel.org/"><img src="docs/assets/btn-play.svg" height="38" alt="Play on the Web" /></a>
+</p>
 
-Find hidden Sanskrit words in a grid of letters by clicking and dragging across them.
+<sub><a href="https://krida.thesanskritchannel.org/">krida.thesanskritchannel.org</a> &nbsp;·&nbsp; 6 Sanskrit games &nbsp;·&nbsp; 16 scripts &nbsp;·&nbsp; Installable PWA</sub>
 
-- Drag across adjacent letters (including diagonals) to select a word
-- Practice / no-hint modes, hints, and per-puzzle word lists
-- Live timer, accuracy and attempt tracking
+</div>
 
-### पदाजाल (Padajāla) — Sanskrit Crossword
+## Games
 
-Solve Sanskrit crossword grids with across and down clues.
+- **Padāvalī (पदावली)** — Sanskrit word search. Drag across adjacent letters (including diagonals) to uncover hidden words, with practice/no-hint modes, hints, timer, and accuracy tracking.
+- **Padajāla (पदाजाल)** — Sanskrit crossword. Solve across and down clues with prefilled hint cells, letter input, and completion stats.
+- **Dvayī (द्वयी)** — Match-the-following puzzles pairing each Sanskrit prompt with its counterpart.
+- **Bhramitā (भ्रमिता)** — Jumbled-word puzzles where you unscramble syllables back into the word.
+- **Surūpa (सुरूप)** — Spelling puzzles where you pick the right syllable at each step to restore the word.
+- **Anveṣī (अन्वेषी)** — Multiple-choice Sanskrit quizzes with hints and explanations.
 
-- Prefilled hint cells, letter inputs and incorrect-attempt tracking
-- Clue navigation and completion stats
+## Features
 
-## ✨ Features
+- **16 scripts, instant switching** — Play any puzzle in the script you read best, powered by real-time transliteration:
+  - *Modern:* Devanagari (देवनागरी), Telugu (తెలుగు), Kannada (ಕನ್ನಡ), Gujarati (ગુજરાતી), Bengali (বাংলা), Odia (ଓଡ଼ିଆ), Malayalam (മലയാളം), Tamil (தமிழ்), Assamese (অসমীয়া), Gurumukhi (ਗੁਰਮੁਖੀ), Sinhala (සිංහල), Romanized.
+  - *Ancient:* Brahmi (𑀩𑁆𑀭𑁍𑀫), Siddham (𑖭𑖿𑖨𑖱𑖾), Grantha (𑌅𑌗𑍍𑌰𑍍), Sharada (𑆳𑆫𑆢𑆳).
+- **Daily & scheduled puzzles** — Fresh puzzles go live on a schedule, with reminders.
+- **Collections & topics** — Browse puzzles by game, topic, difficulty, or curated multi-game collections.
+- **Player dashboard** — Sign in to track starts, completions, best times, accuracy, and recent plays.
+- **Installable web app** — Mobile-friendly interface with light/dark themes and home-screen install support.
 
-- **Multi-Script Support** — play any puzzle in **16 scripts**, switchable at any time with real-time transliteration:
-  - Main: Devanagari (देवनागरी), Telugu (తెలుగు), Kannada (ಕನ್ನಡ), Gujarati (ગુજરાતી), Bengali (বাংলা), Odia (ଓଡ଼ିଆ), Malayalam (മലയാളം), Tamil (தமிழ்), Assamese (অসমীয়া), Gurumukhi (ਗੁਰਮੁਖੀ), Sinhala (සිංහල), Romanized
-  - Ancient: Brahmi (𑀩𑁆𑀭𑁍𑀫), Siddham (𑖭𑖿𑖨𑖱𑖾), Grantha (𑌅𑌗𑍍𑌰𑍍), Sharada (𑆳𑆫𑆢𑆳)
-- **Daily & Scheduled Puzzles** — new puzzles go live on a schedule, with reminders
-- **Puzzles** — browse every listed puzzle, topic and tag across both games
-- **Collections** — curated, ordered sets of puzzles that can mix both games
-- **AI-Generated Art** — puzzle cards and collection covers are illustrated with AI (prompt written for a centred, 3:2 landscape composition)
-- **Player Dashboard** — sign in to track your own starts, completions, best time/accuracy and recent plays
-- **Modern UI** — responsive, mobile-first, with dark theme support
-- **Progressive Web App** — install Krida and play straight from the home screen
-- **Open Source** — MIT licensed
+## Links
 
-## 🔗 Links
+- Website & projects: [thesanskritchannel.org](https://thesanskritchannel.org/) · [projects.thesanskritchannel.org](https://projects.thesanskritchannel.org/)
+- Social: [YouTube (@TheSanskritChannel)](https://www.youtube.com/@TheSanskritChannel) · [Instagram (@thesanskritchannel)](https://www.instagram.com/thesanskritchannel/)
+- Companion tools: [Sanskrit Tools](https://tools.thesanskritchannel.org/) · [Akshara](https://akshara.thesanskritchannel.org/) · [Svara Darshini](https://svara.thesanskritchannel.org/) · [Lipi Lekhika](https://lipilekhika.in)
 
-- Sanskrit Channel projects: [projects.thesanskritchannel.org](http://projects.thesanskritchannel.org/)
-- YouTube: [@TheSanskritChannel](https://www.youtube.com/@TheSanskritChannel)
-- Instagram: [@thesanskritchannel](https://www.instagram.com/thesanskritchannel/)
-- More projects: [Lipi Lekhika](https://lipilekhika.in) · [Svara Darshini](https://svara.thesanskritchannel.org/)
+---
 
-## 🛠️ Stack
+## Technical Overview
 
-- **Framework**: TanStack Start (React 19, SSR, file-based routing)
-- **Styling**: Tailwind CSS v4 + shadcn/ui
-- **API**: tRPC (type-safe, end-to-end)
-- **Database**: PostgreSQL (PlanetScale) with Drizzle ORM
-- **Auth**: Better Auth (Google sign-in)
-- **Server effects**: [Effect](https://effect.website) for database / AI / storage layers
-- **Transliteration**: `lipilekhika`
-- **AI**: OpenAI image generation + Vercel AI Gateway for prompt generation
-- **Storage**: S3 + CloudFront
-- **Deployment**: Vercel (Nitro)
+- **Framework:** TanStack Start (React 19, SSR, file-based routing)
+- **Styling:** Tailwind CSS v4 + shadcn/ui (Base UI primitives)
+- **API:** tRPC (type-safe, end-to-end)
+- **Database:** PostgreSQL (PlanetScale) with Drizzle ORM
+- **Auth:** Better Auth (Google sign-in)
+- **Server layer:** [Effect](https://effect.website) for database, AI, and storage services
+- **Transliteration:** `lipilekhika`
+- **AI:** OpenAI image generation (puzzle & collection artwork) + Vercel AI Gateway for prompt generation
+- **Storage & Deployment:** S3 + CloudFront, Vercel (Nitro)
 
-[Technical Details](./TechnicalDetails.md)
+For the full architecture, gameplay mechanics, and content model, see [`TechnicalDetails.md`](./TechnicalDetails.md).
 
-## 📄 License
+## License
 
-MIT — see [LICENSE](./LICENSE).
+MIT — see [`LICENSE`](./LICENSE).

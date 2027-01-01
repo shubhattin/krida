@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="174" height="38" viewBox="0 0 174 38" role="img" aria-label="Play on the Web">
+  <rect x="0.5" y="0.5" width="173" height="37" rx="8" fill="#d97706" stroke="#f59e0b" stroke-opacity="0.45"/>
+  <g transform="translate(15, 11) scale(0.6667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polygon points="6 3 20 12 6 21 6 3"/>
+  </g>
+  <text x="38" y="23.5" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="13.5" font-weight="600" fill="#ffffff">Play on the Web</text>
+  <g transform="translate(148, 12) scale(0.5833)" fill="none" stroke="#ffffff" stroke-opacity="0.85" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 7h10v10"/>
+    <path d="M7 17 17 7"/>
+  </g>
+</svg>
